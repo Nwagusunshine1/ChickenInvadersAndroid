@@ -68,6 +68,7 @@ private class CluckdownView(context: Context) : View(context) {
     private var lastFrame = 0L
     private var elapsed = 0f
     private var spawnClock = 0f
+    private var waveInProgress = false
     private var fireClock = 0f
     private var score = 0
     private var best = 0
@@ -150,12 +151,11 @@ private class CluckdownView(context: Context) : View(context) {
             firePlayerWeapon()
         }
 
-        if (boss == null) {
+        if (boss == null && enemies.isEmpty() && !waveInProgress) {
             spawnClock -= dt
             if (spawnClock <= 0f) {
-                if (wave % 5 == 0 && enemies.isEmpty()) spawnBoss()
-                else spawnFormation()
-                spawnClock = max(.85f, 1.65f - wave * .045f)
+                if (wave % 5 == 0) spawnBoss() else spawnFormation()
+                waveInProgress = true
             }
         }
 
@@ -199,10 +199,11 @@ private class CluckdownView(context: Context) : View(context) {
 
         collide()
         removeExpired()
-        if (enemies.isEmpty() && boss == null && spawnClock < .1f) {
+        if (waveInProgress && enemies.isEmpty() && boss == null) {
+            waveInProgress = false
             wave++
             waveBanner = 1.7f
-            spawnClock = 1.1f
+            spawnClock = 1.25f
             if (wave % 3 == 0 && lives < 5) lives++
         }
     }
@@ -237,16 +238,17 @@ private class CluckdownView(context: Context) : View(context) {
                 else -> 0
             }
             val hp = when (type) { 2 -> 4 + wave / 3; 1 -> 2; else -> 1 }
-            enemies.add(Enemy(start + i * spacing, -screenH * (.04f + random.nextFloat() * .22f),
-                type, hp, random.nextFloat() * 6.28f, screenH * (.055f + wave * .002f),
+            enemies.add(Enemy(start + i * spacing, screenH * (.12f + random.nextFloat() * .08f),
+                type, hp, random.nextFloat() * 6.28f,
+                screenH * (.055f + min(wave, 30) * .002f),
                 .6f + random.nextFloat() * 1.5f))
         }
     }
 
     private fun spawnBoss() {
-        val hp = 55 + wave * 8
+        val hp = 300 + ((wave / 5) - 1) * 150
         bossMaxHp = hp
-        boss = Enemy(screenW / 2f, -screenH * .2f, 3, hp, 0f, screenH * .1f, .5f)
+        boss = Enemy(screenW / 2f, screenH * .20f, 3, hp, 0f, screenH * .1f, .5f)
         waveBanner = 2f
     }
 
@@ -497,6 +499,8 @@ private class CluckdownView(context: Context) : View(context) {
         paint.color = 0xff252b4b.toInt()
         c.drawRoundRect(screenW / 2f - bar / 2f, screenH * .13f,
             screenW / 2f + bar / 2f, screenH * .145f, 8f, 8f, paint)
+        text(c, "BOSS HP ${b.hp} / $bossMaxHp", screenW / 2f,
+            screenH * .12f, screenW * .027f, Color.WHITE, Paint.Align.CENTER)
         paint.color = RED
         val ratio = (b.hp.toFloat() / bossMaxHp).coerceIn(0f, 1f)
         c.drawRoundRect(screenW / 2f - bar / 2f, screenH * .13f,
@@ -662,6 +666,7 @@ private class CluckdownView(context: Context) : View(context) {
         spreadTime = 0f
         invulnerable = 0f
         spawnClock = .6f
+        waveInProgress = false
         fireClock = 0f
         waveBanner = 1.5f
         px = screenW / 2f
