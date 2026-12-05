@@ -2,51 +2,682 @@ package com.starforge.chickeninvaders
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Bundle
-import android.view.*
-import android.graphics.*
-import kotlin.math.*
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 import kotlin.random.Random
 
-class GameActivity:Activity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.decorView.systemUiVisibility=5894 or 1024 or 512 or 256;window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setContentView(GameView(this))}}
-private data class Bolt(var x:Float,var y:Float)
-private data class Hen(var x:Float,var y:Float,var phase:Float,var hp:Int,var speed:Float)
-private data class Egg(var x:Float,var y:Float,var vx:Float)
-private data class Spark(var x:Float,var y:Float,var vx:Float,var vy:Float,var life:Float,var color:Int)
-private data class Drop(var x:Float,var y:Float,var type:Int)
+class GameActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        setContentView(CluckdownView(this))
+    }
+}
 
-private class GameView(context: Context):View(context){
- private val p=Paint(3);private val rng=Random(System.nanoTime());private val stars=Array(100){floatArrayOf(rng.nextFloat(),rng.nextFloat(),.4f+rng.nextFloat()*1.3f,.3f+rng.nextFloat()*1.4f)}
- private val bolts=ArrayList<Bolt>();private val hens=ArrayList<Hen>();private val eggs=ArrayList<Egg>();private val sparks=ArrayList<Spark>();private val drops=ArrayList<Drop>()
- private var w=1f;private var h=1f;private var x=.5f;private var y=.82f;private var tx=.5f;private var ty=.82f;private var finger=false
- private var last=0L;private var clock=0f;private var spawn=0f;private var elapsed=0f;private var score=0;private var best=0;private var lives=3;private var wave=1;private var weapon=1;private var shield=0f;private var combo=0;private var comboTime=0f;private var shake=0f;private var mode=0
- init{isFocusable=true}
- override fun onSizeChanged(a:Int,b:Int,oa:Int,ob:Int){w=a.toFloat();h=b.toFloat();x=w/2;tx=x;y=h*.82f;ty=y}
- override fun onDraw(c:Canvas){super.onDraw(c);val now=System.nanoTime();val dt=if(last==0L)0f else ((now-last)/1e9).toFloat().coerceIn(0f,.04f);last=now;step(dt);c.save();if(shake>0)c.translate((rng.nextFloat()-.5f)*shake,(rng.nextFloat()-.5f)*shake);space(c);world(c);hud(c);c.restore();if(mode!=1)overlay(c);postInvalidateOnAnimation()}
- private fun step(d:Float){elapsed+=d;stars.forEach{it[1]+=d*it[3]*.04f;if(it[1]>1)it[1]=0f};shake=(shake-d*25).coerceAtLeast(0f);shield=(shield-d).coerceAtLeast(0f);if(mode!=1)return
-  if(finger){x+=(tx*w-x)*min(1f,d*14);y+=(ty*h-y)*min(1f,d*14)};x=x.coerceIn(w*.06f,w*.94f);y=y.coerceIn(h*.38f,h*.91f)
-  clock+=d;val rate=if(weapon>2).11f else .17f;while(clock>rate){clock-=rate;bolts.add(Bolt(x,y-h*.055f));if(weapon>=2){bolts.add(Bolt(x-w*.023f,y-h*.04f));bolts.add(Bolt(x+w*.023f,y-h*.04f))}}
-  spawn-=d;if(spawn<=0){formation();spawn=max(.55f,1.4f-wave*.05f)}
-  hens.forEach{it.phase+=d*2;it.y+=it.speed*d;it.x+=sin(it.phase)*w*.05f*d;if(it.y>h*.25f&&rng.nextFloat()<d*.18f)eggs.add(Egg(it.x,it.y,(x-it.x)*.10f))}
-  eggs.forEach{it.y+=h*.28f*d;it.x+=it.vx*d};bolts.forEach{it.y-=h*.95f*d};drops.forEach{it.y+=h*.11f*d};sparks.forEach{it.x+=it.vx*d;it.y+=it.vy*d;it.vy+=h*.12f*d;it.life-=d}
-  for(i in bolts.indices.reversed()){val b=bolts[i];var hit=false;for(j in hens.indices.reversed()){val a=hens[j];if(abs(b.x-a.x)<w*.045f&&abs(b.y-a.y)<h*.034f){a.hp--;burst(a.x,a.y,0xffffb451.toInt(),5);hit=true;if(a.hp<=0){score+=100*wave;combo++;comboTime=2.2f;if(combo%9==0&&rng.nextFloat()<.65f)drops.add(Drop(a.x,a.y,rng.nextInt(2)));burst(a.x,a.y,0xffff753e.toInt(),15);hens.removeAt(j)};break}};if(hit||b.y<0)bolts.removeAt(i)}
-  for(i in eggs.indices.reversed()){val a=eggs[i];if(abs(a.x-x)<w*.045f&&abs(a.y-y)<h*.04f){eggs.removeAt(i);damage()}else if(a.y>h)eggs.removeAt(i)}
-  for(i in hens.indices.reversed())if(hens[i].y>h*.94f){hens.removeAt(i);damage()}
-  for(i in drops.indices.reversed()){val a=drops[i];if(abs(a.x-x)<w*.06f&&abs(a.y-y)<h*.06f){if(a.type==0)weapon=(weapon+1).coerceAtMost(4)else shield=6f;score+=250;burst(a.x,a.y,0xff62efff.toInt(),15);drops.removeAt(i)}else if(a.y>h)drops.removeAt(i)}
-  for(i in sparks.indices.reversed())if(sparks[i].life<=0)sparks.removeAt(i);comboTime-=d;if(comboTime<=0)combo=0;if(hens.isEmpty()&&spawn<.25f){wave++;spawn=.9f;if(wave%3==0&&lives<5)lives++}}
- private fun formation(){val cols=3+min(2,wave/3);val rows=1+min(2,wave/4);val cell=w*.16f;val left=w/2-(cols-1)*cell/2;for(r in 0 until rows)for(q in 0 until cols)if(rng.nextFloat()>.1f)hens.add(Hen(left+q*cell,-h*.05f-r*h*.065f,rng.nextFloat()*6.28f,if(wave>2&&rng.nextFloat()<.2f)2 else 1,h*(.045f+wave*.001f)))}
- private fun damage(){if(shield>0)return;lives--;shake=18f;if(lives<=0){mode=2;best=max(best,score)}}
- private fun burst(a:Float,b:Float,color:Int,n:Int){repeat(n){val ang=rng.nextFloat()*6.28f;val v=h*(.035f+rng.nextFloat()*.15f);sparks.add(Spark(a,b,cos(ang)*v,sin(ang)*v,.3f+rng.nextFloat()*.5f,color))}}
- private fun space(c:Canvas){p.shader=LinearGradient(0f,0f,w,h,intArrayOf(0xff05091b.toInt(),0xff141632.toInt(),0xff301d42.toInt()),null,Shader.TileMode.CLAMP);c.drawRect(0f,0f,w,h,p);p.shader=null;stars.forEach{p.color=Color.argb(150,170,215,255);c.drawCircle(it[0]*w,it[1]*h,it[2],p)};p.color=0x183c70ff;c.drawCircle(w*.8f,h*.3f,w*.18f,p)}
- private fun world(c:Canvas){hens.forEach{hen(c,it)};eggs.forEach{p.color=0xffffe8b6.toInt();c.save();c.rotate(elapsed*85,it.x,it.y);c.drawOval(it.x-w*.012f,it.y-h*.017f,it.x+w*.012f,it.y+h*.017f,p);c.restore()};bolts.forEach{p.shader=LinearGradient(it.x,it.y+h*.05f,it.x,it.y,0x0046eaff,0xff58efff.toInt(),Shader.TileMode.CLAMP);c.drawRoundRect(it.x-w*.006f,it.y,it.x+w*.006f,it.y+h*.05f,6f,6f,p);p.shader=null};drops.forEach{p.color=if(it.type==0)0xff4ceaff.toInt()else 0xff63ffae.toInt();c.drawCircle(it.x,it.y,w*.025f,p);label(c,if(it.type==0)"+"else"S",it.x,it.y+w*.01f,w*.03f,0xff102139.toInt(),Paint.Align.CENTER)};sparks.forEach{p.color=Color.argb((it.life.coerceIn(0f,1f)*255).toInt(),Color.red(it.color),Color.green(it.color),Color.blue(it.color));c.drawCircle(it.x,it.y,it.life*3+1,p)};ship(c)}
- private fun hen(c:Canvas,a:Hen){val s=w*.037f;val cy=a.y+sin(a.phase*3)*s*.08f;p.color=0xffffd66c.toInt();c.drawOval(a.x-s*.67f,cy-s*.58f,a.x+s*.67f,cy+s*.58f,p);p.color=0xffe99745.toInt();c.drawOval(a.x-s,cy-s*.02f,a.x-s*.3f,cy+s*.32f,p);c.drawOval(a.x+s*.3f,cy-s*.02f,a.x+s,cy+s*.32f,p);p.color=0xffff8249.toInt();val crest=Path().apply{moveTo(a.x-s*.27f,cy-s*.5f);lineTo(a.x-s*.2f,cy-s);lineTo(a.x+s*.03f,cy-s*.55f);lineTo(a.x+s*.27f,cy-s*.9f);lineTo(a.x+s*.34f,cy-s*.4f);close()};c.drawPath(crest,p);p.color=0xfff28b20.toInt();val beak=Path().apply{moveTo(a.x-s*.18f,cy);lineTo(a.x+s*.18f,cy);lineTo(a.x,cy+s*.27f);close()};c.drawPath(beak,p);p.color=0xff252847.toInt();c.drawCircle(a.x-s*.25f,cy-s*.12f,s*.07f,p);c.drawCircle(a.x+s*.25f,cy-s*.12f,s*.07f,p);if(a.hp>1){p.color=0xff4ceaff.toInt();c.drawRect(a.x-s*.4f,cy-s*1.25f,a.x+s*.4f,cy-s*1.12f,p)}}
- private fun ship(c:Canvas){val s=w*.052f;val a=Path().apply{moveTo(x,y-s*1.15f);lineTo(x+s*.8f,y+s*.42f);lineTo(x,y+s*.62f);lineTo(x-s*.8f,y+s*.42f);close()};p.shader=LinearGradient(x-s,y-s,x+s,y+s,0xffedfcff.toInt(),0xff317cc8.toInt(),Shader.TileMode.CLAMP);c.drawPath(a,p);p.shader=null;p.style=Paint.Style.STROKE;p.strokeWidth=2f;p.color=0xff51eaff.toInt();c.drawPath(a,p);p.style=Paint.Style.FILL;p.color=0xff35dfff.toInt();c.drawOval(x-s*.17f,y-s*.32f,x+s*.17f,y+s*.1f,p);if(shield>0){p.style=Paint.Style.STROKE;p.strokeWidth=3f;p.color=0xff5ceeff.toInt();c.drawCircle(x,y,s*1.4f,p);p.style=Paint.Style.FILL}}
- private fun label(c:Canvas,s:String,a:Float,b:Float,size:Float,color:Int,align:Paint.Align=Paint.Align.LEFT,bold:Boolean=true){p.typeface=Typeface.create("sans-serif",if(bold)Typeface.BOLD else Typeface.NORMAL);p.textSize=size;p.textAlign=align;p.color=color;p.setShadowLayer(8f,0f,2f,0x99000000.toInt());c.drawText(s,a,b,p);p.clearShadowLayer()}
- private fun hud(c:Canvas){val pad=w*.05f;p.color=0x883c4b76.toInt();c.drawRoundRect(pad,h*.035f,w-pad,h*.115f,20f,20f,p);label(c,"SCORE",pad+w*.035f,h*.067f,w*.025f,0xffa9bedf.toInt());label(c,"%06d".format(score),pad+w*.035f,h*.099f,w*.045f,Color.WHITE);label(c,"WAVE %02d".format(wave),w/2,h*.074f,w*.03f,0xff55eaff.toInt(),Paint.Align.CENTER);label(c,"♥  "+"●".repeat(lives),w-pad-w*.03f,h*.08f,w*.031f,0xffff8294.toInt(),Paint.Align.RIGHT);if(combo>1)label(c,"%d× COMBO".format(combo),w/2,h*.15f,w*.035f,0xffffd66c.toInt(),Paint.Align.CENTER)}
- private fun overlay(c:Canvas){p.color=0xb8060a20.toInt();c.drawRect(0f,0f,w,h,p);if(mode==0){label(c,"GALACTIC",w/2,h*.34f,w*.095f,Color.WHITE,Paint.Align.CENTER);label(c,"CLUCKDOWN",w/2,h*.43f,w*.087f,0xffffb84c.toInt(),Paint.Align.CENTER);label(c,"THE FLOCK IS BACK",w/2,h*.49f,w*.031f,0xff55eaff.toInt(),Paint.Align.CENTER,false);mascot(c,w/2,h*.61f,w*.14f);label(c,"DRAG TO PILOT  •  AUTO-FIRE",w/2,h*.73f,w*.03f,0xffd9e5ff.toInt(),Paint.Align.CENTER,false);button(c,"TAP TO START",h*.83f)}else{label(c,"SHIP DESTROYED",w/2,h*.36f,w*.07f,Color.WHITE,Paint.Align.CENTER);label(c,"SCORE  %06d".format(score),w/2,h*.46f,w*.044f,0xff55eaff.toInt(),Paint.Align.CENTER);label(c,"BEST   %06d".format(best),w/2,h*.51f,w*.033f,0xffc4d0e9.toInt(),Paint.Align.CENTER);mascot(c,w/2,h*.64f,w*.12f);button(c,"TAP TO PLAY AGAIN",h*.82f)}}
- private fun button(c:Canvas,s:String,y:Float){p.shader=LinearGradient(w*.2f,y-h*.04f,w*.8f,y,0xff36cfff.toInt(),0xff536cf1.toInt(),Shader.TileMode.CLAMP);c.drawRoundRect(w*.2f,y-h*.045f,w*.8f,y+h*.02f,24f,24f,p);p.shader=null;label(c,s,w/2,y,w*.037f,Color.WHITE,Paint.Align.CENTER)}
- private fun mascot(c:Canvas,a:Float,b:Float,s:Float){p.color=0xffffdc75.toInt();c.drawOval(a-s*.58f,b-s*.72f,a+s*.58f,b+s*.63f,p);p.color=0xffff8c54.toInt();c.drawOval(a-s*.35f,b-s*.95f,a-s*.03f,b-s*.56f,p);c.drawOval(a+s*.05f,b-s*.94f,a+s*.38f,b-s*.56f,p);p.color=Color.WHITE;c.drawCircle(a-s*.2f,b-s*.1f,s*.12f,p);c.drawCircle(a+s*.2f,b-s*.1f,s*.12f,p);p.color=0xff202943.toInt();c.drawCircle(a-s*.19f,b-s*.08f,s*.05f,p);c.drawCircle(a+s*.21f,b-s*.08f,s*.05f,p);p.color=0xffff8748.toInt();val q=Path().apply{moveTo(a-s*.2f,b+s*.13f);lineTo(a+s*.2f,b+s*.13f);lineTo(a,b+s*.37f);close()};c.drawPath(q,p)}
- override fun onTouchEvent(e:MotionEvent):Boolean{when(e.actionMasked){MotionEvent.ACTION_DOWN,MotionEvent.ACTION_POINTER_DOWN->{if(mode!=1)start()else{finger=true;tx=e.x/w;ty=e.y/h};performClick();return true};MotionEvent.ACTION_MOVE->{if(mode==1){finger=true;tx=e.getX(0)/w;ty=e.getY(0)/h};return true};MotionEvent.ACTION_UP,MotionEvent.ACTION_POINTER_UP,MotionEvent.ACTION_CANCEL->{finger=false;return true}};return true}
- override fun performClick():Boolean{super.performClick();return true}
- private fun start(){bolts.clear();hens.clear();eggs.clear();sparks.clear();drops.clear();score=0;lives=3;wave=1;combo=0;weapon=1;shield=0f;spawn=.6f;clock=0f;x=w/2;y=h*.82f;finger=false;mode=1}
+private data class PlayerShot(var x: Float, var y: Float, val vx: Float, val damage: Int, val kind: Int)
+private data class Enemy(
+    var x: Float, var y: Float, val type: Int, var hp: Int,
+    val phase: Float, val speed: Float, var fireClock: Float = 0f
+)
+private data class EnemyShot(var x: Float, var y: Float, var vx: Float, var vy: Float, val heavy: Boolean)
+private data class Pickup(var x: Float, var y: Float, val type: Int, var spin: Float = 0f)
+private data class Particle(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, val color: Int, val size: Float)
+
+private class CluckdownView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val random = Random(System.nanoTime())
+    private val stars = Array(115) {
+        floatArrayOf(random.nextFloat(), random.nextFloat(), 0.5f + random.nextFloat() * 1.8f,
+            0.12f + random.nextFloat() * 0.5f)
+    }
+    private val playerShots = ArrayList<PlayerShot>()
+    private val enemies = ArrayList<Enemy>()
+    private val enemyShots = ArrayList<EnemyShot>()
+    private val pickups = ArrayList<Pickup>()
+    private val particles = ArrayList<Particle>()
+
+    private var screenW = 1f
+    private var screenH = 1f
+    private var px = 0f
+    private var py = 0f
+    private var targetX = 0f
+    private var targetY = 0f
+    private var dragging = false
+    private var lastFrame = 0L
+    private var elapsed = 0f
+    private var spawnClock = 0f
+    private var fireClock = 0f
+    private var score = 0
+    private var best = 0
+    private var lives = 3
+    private var wave = 1
+    private var weapon = 1
+    private var bombs = 2
+    private var shieldTime = 0f
+    private var rapidTime = 0f
+    private var spreadTime = 0f
+    private var invulnerable = 0f
+    private var boss: Enemy? = null
+    private var bossMaxHp = 1
+    private var mode = 0 // 0 title, 1 playing, 2 game over
+    private var waveBanner = 0f
+    private var screenShake = 0f
+    private var bombButton = RectF()
+    private var touchBomb = false
+
+    init { isFocusable = true }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        screenW = w.toFloat()
+        screenH = h.toFloat()
+        px = screenW / 2f
+        py = screenH * 0.82f
+        targetX = px
+        targetY = py
+        bombButton.set(screenW - screenW * 0.19f, screenH * 0.82f,
+            screenW - screenW * 0.045f, screenH * 0.91f)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val now = System.nanoTime()
+        val dt = if (lastFrame == 0L) 0f else ((now - lastFrame) / 1_000_000_000f).coerceIn(0f, 0.035f)
+        lastFrame = now
+        update(dt)
+        canvas.save()
+        if (screenShake > 0f) {
+            canvas.translate((random.nextFloat() - .5f) * screenShake, (random.nextFloat() - .5f) * screenShake)
+        }
+        drawBackground(canvas)
+        drawWorld(canvas)
+        canvas.restore()
+        drawHud(canvas)
+        if (mode != 1) drawOverlay(canvas)
+        if (waveBanner > 0f && mode == 1) {
+            text(canvas, if (boss != null) "BOSS INCOMING" else "WAVE $wave",
+                screenW / 2f, screenH * .28f, screenW * .065f, CYAN, Paint.Align.CENTER)
+        }
+        postInvalidateOnAnimation()
+    }
+
+    private fun update(dt: Float) {
+        elapsed += dt
+        stars.forEach {
+            it[1] += dt * it[3]
+            if (it[1] > 1f) { it[1] = 0f; it[0] = random.nextFloat() }
+        }
+        if (mode != 1) return
+        waveBanner = (waveBanner - dt).coerceAtLeast(0f)
+        screenShake = (screenShake - dt * 32f).coerceAtLeast(0f)
+        shieldTime = (shieldTime - dt).coerceAtLeast(0f)
+        rapidTime = (rapidTime - dt).coerceAtLeast(0f)
+        spreadTime = (spreadTime - dt).coerceAtLeast(0f)
+        invulnerable = (invulnerable - dt).coerceAtLeast(0f)
+
+        if (dragging) {
+            px += (targetX - px) * min(1f, dt * 15f)
+            py += (targetY - py) * min(1f, dt * 15f)
+        }
+        px = px.coerceIn(screenW * .07f, screenW * .93f)
+        py = py.coerceIn(screenH * .43f, screenH * .91f)
+
+        fireClock -= dt
+        val fireRate = if (rapidTime > 0f) .085f else .17f
+        if (fireClock <= 0f) {
+            fireClock = fireRate
+            firePlayerWeapon()
+        }
+
+        if (boss == null) {
+            spawnClock -= dt
+            if (spawnClock <= 0f) {
+                if (wave % 5 == 0 && enemies.isEmpty()) spawnBoss()
+                else spawnFormation()
+                spawnClock = max(.85f, 1.65f - wave * .045f)
+            }
+        }
+
+        for (enemy in enemies) {
+            enemy.y += enemy.speed * dt
+            enemy.x += sin(elapsed * 1.5f + enemy.phase) * screenW * .12f * dt
+            enemy.fireClock -= dt
+            if (enemy.fireClock <= 0f && enemy.y > screenH * .08f) {
+                enemy.fireClock = max(.65f, 1.8f - wave * .035f) + random.nextFloat() * .7f
+                fireEnemy(enemy)
+            }
+        }
+        boss?.let { b ->
+            if (b.y < screenH * .17f) b.y += screenH * .12f * dt
+            b.x = screenW / 2f + sin(elapsed * .7f) * screenW * .28f
+            b.fireClock -= dt
+            if (b.fireClock <= 0f) {
+                b.fireClock = .72f
+                fireBoss(b)
+            }
+        }
+
+        for (shot in playerShots) {
+            shot.x += shot.vx * dt
+            shot.y -= screenH * 1.05f * dt
+        }
+        for (shot in enemyShots) {
+            shot.x += shot.vx * dt
+            shot.y += shot.vy * dt
+        }
+        for (drop in pickups) {
+            drop.y += screenH * .13f * dt
+            drop.spin += dt * 3f
+        }
+        for (particle in particles) {
+            particle.x += particle.vx * dt
+            particle.y += particle.vy * dt
+            particle.vy += screenH * .12f * dt
+            particle.life -= dt
+        }
+
+        collide()
+        removeExpired()
+        if (enemies.isEmpty() && boss == null && spawnClock < .1f) {
+            wave++
+            waveBanner = 1.7f
+            spawnClock = 1.1f
+            if (wave % 3 == 0 && lives < 5) lives++
+        }
+    }
+
+    private fun firePlayerWeapon() {
+        val y = py - screenH * .055f
+        val speed = screenW * .0f
+        if (spreadTime > 0f || weapon >= 3) {
+            playerShots.add(PlayerShot(px, y, 0f, 1, 0))
+            playerShots.add(PlayerShot(px - screenW * .025f, y + 5f, -screenW * .18f, 1, 0))
+            playerShots.add(PlayerShot(px + screenW * .025f, y + 5f, screenW * .18f, 1, 0))
+            if (weapon >= 4) {
+                playerShots.add(PlayerShot(px - screenW * .045f, y + 10f, -screenW * .32f, 1, 0))
+                playerShots.add(PlayerShot(px + screenW * .045f, y + 10f, screenW * .32f, 1, 0))
+            }
+        } else if (weapon == 2) {
+            playerShots.add(PlayerShot(px - screenW * .018f, y, -screenW * .07f, 1, 0))
+            playerShots.add(PlayerShot(px + screenW * .018f, y, screenW * .07f, 1, 0))
+        } else {
+            playerShots.add(PlayerShot(px, y, speed, 1, 0))
+        }
+    }
+
+    private fun spawnFormation() {
+        val count = min(7, 3 + wave / 2)
+        val spacing = screenW * .115f
+        val start = screenW / 2f - (count - 1) * spacing / 2f
+        repeat(count) { i ->
+            val type = when {
+                wave >= 4 && random.nextFloat() < .22f -> 2
+                wave >= 2 && random.nextFloat() < .35f -> 1
+                else -> 0
+            }
+            val hp = when (type) { 2 -> 4 + wave / 3; 1 -> 2; else -> 1 }
+            enemies.add(Enemy(start + i * spacing, -screenH * (.04f + random.nextFloat() * .22f),
+                type, hp, random.nextFloat() * 6.28f, screenH * (.055f + wave * .002f),
+                .6f + random.nextFloat() * 1.5f))
+        }
+    }
+
+    private fun spawnBoss() {
+        val hp = 55 + wave * 8
+        bossMaxHp = hp
+        boss = Enemy(screenW / 2f, -screenH * .2f, 3, hp, 0f, screenH * .1f, .5f)
+        waveBanner = 2f
+    }
+
+    private fun fireEnemy(enemy: Enemy) {
+        val dx = px - enemy.x
+        val dy = py - enemy.y
+        val length = max(1f, kotlin.math.sqrt(dx * dx + dy * dy))
+        val speed = screenH * .25f
+        enemyShots.add(EnemyShot(enemy.x, enemy.y, dx / length * speed * .45f, dy / length * speed, false))
+    }
+
+    private fun fireBoss(b: Enemy) {
+        val speed = screenH * .27f
+        for (offset in -2..2) {
+            enemyShots.add(EnemyShot(b.x + offset * screenW * .035f, b.y + screenH * .04f,
+                offset * screenW * .08f, speed, true))
+        }
+    }
+
+    private fun collide() {
+        for (i in playerShots.indices.reversed()) {
+            val shot = playerShots[i]
+            var hit = false
+            val currentBoss = boss
+            if (currentBoss != null && abs(shot.x - currentBoss.x) < screenW * .16f &&
+                abs(shot.y - currentBoss.y) < screenH * .075f) {
+                currentBoss.hp -= shot.damage
+                hit = true
+                if (currentBoss.hp <= 0) {
+                    score += 5000 + wave * 300
+                    burst(currentBoss.x, currentBoss.y, ORANGE, 70)
+                    boss = null
+                    bombs = min(5, bombs + 1)
+                    pickups.add(Pickup(screenW / 2f, currentBoss.y, 3))
+                    screenShake = 18f
+                }
+            } else {
+                for (j in enemies.indices.reversed()) {
+                    val enemy = enemies[j]
+                    val radius = if (enemy.type == 2) .055f else .04f
+                    if (abs(shot.x - enemy.x) < screenW * radius &&
+                        abs(shot.y - enemy.y) < screenH * .035f) {
+                        enemy.hp -= shot.damage
+                        hit = true
+                        burst(enemy.x, enemy.y, CYAN, 3)
+                        if (enemy.hp <= 0) {
+                            score += (if (enemy.type == 2) 300 else if (enemy.type == 1) 180 else 100) * wave
+                            burst(enemy.x, enemy.y, if (enemy.type == 2) PURPLE else ORANGE, 18)
+                            if (random.nextFloat() < .16f) pickups.add(Pickup(enemy.x, enemy.y, random.nextInt(4)))
+                            enemies.removeAt(j)
+                        }
+                        break
+                    }
+                }
+            }
+            if (hit || shot.y < -20f || shot.x < -20f || shot.x > screenW + 20f) playerShots.removeAt(i)
+        }
+
+        for (i in enemyShots.indices.reversed()) {
+            val shot = enemyShots[i]
+            if (abs(shot.x - px) < screenW * .045f && abs(shot.y - py) < screenH * .035f) {
+                enemyShots.removeAt(i)
+                damagePlayer()
+            }
+        }
+        for (i in enemies.indices.reversed()) {
+            val e = enemies[i]
+            if (abs(e.x - px) < screenW * .045f && abs(e.y - py) < screenH * .04f) {
+                enemies.removeAt(i)
+                burst(e.x, e.y, ORANGE, 16)
+                damagePlayer()
+            } else if (e.y > screenH * 1.08f) enemies.removeAt(i)
+        }
+        boss?.let {
+            if (abs(it.x - px) < screenW * .13f && abs(it.y - py) < screenH * .08f) damagePlayer()
+        }
+        for (i in pickups.indices.reversed()) {
+            val item = pickups[i]
+            if (abs(item.x - px) < screenW * .065f && abs(item.y - py) < screenH * .06f) {
+                applyPickup(item.type)
+                burst(item.x, item.y, GREEN, 14)
+                pickups.removeAt(i)
+            } else if (item.y > screenH + 20f) pickups.removeAt(i)
+        }
+    }
+
+    private fun applyPickup(type: Int) {
+        when (type) {
+            0 -> weapon = min(4, weapon + 1)
+            1 -> shieldTime = 8f
+            2 -> rapidTime = 10f
+            3 -> { bombs = min(5, bombs + 1); lives = min(5, lives + 1) }
+        }
+        score += 250
+    }
+
+    private fun damagePlayer() {
+        if (shieldTime > 0f || invulnerable > 0f) return
+        lives--
+        invulnerable = 1.4f
+        screenShake = 16f
+        burst(px, py, RED, 24)
+        if (lives <= 0) {
+            best = max(best, score)
+            mode = 2
+        }
+    }
+
+    private fun useBomb() {
+        if (mode != 1 || bombs <= 0) return
+        bombs--
+        enemyShots.clear()
+        enemies.clear()
+        boss?.let {
+            it.hp -= 24
+            burst(it.x, it.y, CYAN, 45)
+            if (it.hp <= 0) {
+                score += 5000
+                boss = null
+            }
+        }
+        burst(px, py - screenH * .25f, CYAN, 55)
+        screenShake = 22f
+    }
+
+    private fun removeExpired() {
+        for (i in playerShots.indices.reversed()) if (playerShots[i].y < -30f) playerShots.removeAt(i)
+        for (i in enemyShots.indices.reversed()) {
+            val s = enemyShots[i]
+            if (s.y > screenH + 30f || s.x < -30f || s.x > screenW + 30f) enemyShots.removeAt(i)
+        }
+        for (i in particles.indices.reversed()) if (particles[i].life <= 0f) particles.removeAt(i)
+    }
+
+    private fun burst(x: Float, y: Float, color: Int, amount: Int) {
+        repeat(amount) {
+            val angle = random.nextFloat() * 6.28318f
+            val speed = screenH * (.035f + random.nextFloat() * .22f)
+            particles.add(Particle(x, y, cos(angle) * speed, sin(angle) * speed,
+                .25f + random.nextFloat() * .55f, color, 2f + random.nextFloat() * 5f))
+        }
+    }
+
+    private fun drawBackground(c: Canvas) {
+        paint.shader = LinearGradient(0f, 0f, screenW, screenH,
+            intArrayOf(0xff05091b.toInt(), 0xff111b3c.toInt(), 0xff25143c.toInt()),
+            null, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, screenW, screenH, paint)
+        paint.shader = null
+        stars.forEach {
+            paint.color = Color.argb(100 + (it[2] * 50).toInt().coerceIn(0, 120), 180, 220, 255)
+            c.drawCircle(it[0] * screenW, it[1] * screenH, it[2], paint)
+        }
+        paint.color = 0x183b70ff
+        c.drawCircle(screenW * .82f, screenH * .3f, screenW * .22f, paint)
+    }
+
+    private fun drawWorld(c: Canvas) {
+        enemies.forEach { drawEnemy(c, it) }
+        boss?.let { drawBoss(c, it) }
+        playerShots.forEach { shot ->
+            paint.color = CYAN
+            paint.setShadowLayer(14f, 0f, 0f, CYAN)
+            c.drawRoundRect(shot.x - screenW * .006f, shot.y - screenH * .035f,
+                shot.x + screenW * .006f, shot.y + screenH * .012f, 8f, 8f, paint)
+            paint.clearShadowLayer()
+        }
+        enemyShots.forEach { shot ->
+            paint.color = if (shot.heavy) ORANGE else RED
+            paint.setShadowLayer(10f, 0f, 0f, paint.color)
+            c.drawCircle(shot.x, shot.y, if (shot.heavy) screenW * .012f else screenW * .008f, paint)
+            paint.clearShadowLayer()
+        }
+        pickups.forEach { item ->
+            val color = when (item.type) { 0 -> CYAN; 1 -> BLUE; 2 -> ORANGE; else -> GREEN }
+            paint.color = color
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3f
+            c.save()
+            c.rotate(item.spin * 40f, item.x, item.y)
+            c.drawRoundRect(item.x - screenW * .023f, item.y - screenW * .023f,
+                item.x + screenW * .023f, item.y + screenW * .023f, 9f, 9f, paint)
+            c.restore()
+            paint.style = Paint.Style.FILL
+            text(c, when (item.type) { 0 -> "W"; 1 -> "S"; 2 -> "R"; else -> "+" },
+                item.x, item.y + screenW * .011f, screenW * .028f, color, Paint.Align.CENTER)
+        }
+        particles.forEach {
+            paint.color = Color.argb((it.life.coerceIn(0f, 1f) * 255).toInt(),
+                Color.red(it.color), Color.green(it.color), Color.blue(it.color))
+            c.drawCircle(it.x, it.y, it.size * (0.4f + it.life), paint)
+        }
+        drawPlayer(c)
+    }
+
+    private fun drawEnemy(c: Canvas, e: Enemy) {
+        val size = screenW * when (e.type) { 2 -> .05f; 1 -> .043f; else -> .035f }
+        val color = when (e.type) { 2 -> PURPLE; 1 -> ORANGE; else -> 0xffff547c.toInt() }
+        paint.color = color
+        paint.setShadowLayer(12f, 0f, 0f, color)
+        val body = Path().apply {
+            moveTo(e.x, e.y + size)
+            lineTo(e.x - size, e.y - size * .45f)
+            lineTo(e.x - size * .45f, e.y - size * .25f)
+            lineTo(e.x, e.y - size * .8f)
+            lineTo(e.x + size * .45f, e.y - size * .25f)
+            lineTo(e.x + size, e.y - size * .45f)
+            close()
+        }
+        c.drawPath(body, paint)
+        paint.clearShadowLayer()
+        paint.color = Color.WHITE
+        c.drawCircle(e.x - size * .25f, e.y - size * .12f, size * .09f, paint)
+        c.drawCircle(e.x + size * .25f, e.y - size * .12f, size * .09f, paint)
+        if (e.hp > 1) {
+            paint.color = 0xff25314e.toInt()
+            c.drawRoundRect(e.x - size, e.y - size * 1.3f, e.x + size, e.y - size * 1.12f, 5f, 5f, paint)
+            paint.color = GREEN
+            c.drawRoundRect(e.x - size, e.y - size * 1.3f,
+                e.x - size + 2f * size * (e.hp.toFloat() / (if (e.type == 2) 5f else 2f)).coerceIn(0f, 1f),
+                e.y - size * 1.12f, 5f, 5f, paint)
+        }
+    }
+
+    private fun drawBoss(c: Canvas, b: Enemy) {
+        val half = screenW * .17f
+        val top = b.y - screenH * .055f
+        val bottom = b.y + screenH * .055f
+        paint.color = PURPLE
+        paint.setShadowLayer(18f, 0f, 0f, PURPLE)
+        val path = Path().apply {
+            moveTo(b.x - half, b.y)
+            lineTo(b.x - half * .72f, top)
+            lineTo(b.x, top - screenH * .035f)
+            lineTo(b.x + half * .72f, top)
+            lineTo(b.x + half, b.y)
+            lineTo(b.x + half * .62f, bottom)
+            lineTo(b.x, bottom - screenH * .01f)
+            lineTo(b.x - half * .62f, bottom)
+            close()
+        }
+        c.drawPath(path, paint)
+        paint.clearShadowLayer()
+        paint.color = 0xffffd45e.toInt()
+        c.drawCircle(b.x - half * .4f, b.y, screenW * .018f, paint)
+        c.drawCircle(b.x + half * .4f, b.y, screenW * .018f, paint)
+        val bar = screenW * .55f
+        paint.color = 0xff252b4b.toInt()
+        c.drawRoundRect(screenW / 2f - bar / 2f, screenH * .13f,
+            screenW / 2f + bar / 2f, screenH * .145f, 8f, 8f, paint)
+        paint.color = RED
+        val ratio = (b.hp.toFloat() / bossMaxHp).coerceIn(0f, 1f)
+        c.drawRoundRect(screenW / 2f - bar / 2f, screenH * .13f,
+            screenW / 2f - bar / 2f + bar * ratio, screenH * .145f, 8f, 8f, paint)
+    }
+
+    private fun drawPlayer(c: Canvas) {
+        if (invulnerable > 0f && (elapsed * 12f).toInt() % 2 == 0) return
+        val size = screenW * .055f
+        val ship = Path().apply {
+            moveTo(px, py - size * 1.25f)
+            lineTo(px + size * .82f, py + size * .65f)
+            lineTo(px, py + size * .3f)
+            lineTo(px - size * .82f, py + size * .65f)
+            close()
+        }
+        paint.shader = LinearGradient(px - size, py - size, px + size, py + size,
+            0xfff2fdff.toInt(), 0xff347be8.toInt(), Shader.TileMode.CLAMP)
+        c.drawPath(ship, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        paint.color = CYAN
+        c.drawPath(ship, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = 0xff62efff.toInt()
+        c.drawOval(px - size * .18f, py - size * .35f, px + size * .18f, py + size * .15f, paint)
+        paint.color = ORANGE
+        c.drawOval(px - size * .2f, py + size * .55f, px + size * .2f, py + size * 1.05f, paint)
+        if (shieldTime > 0f) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 4f
+            paint.color = BLUE
+            c.drawCircle(px, py, size * 1.5f, paint)
+            paint.style = Paint.Style.FILL
+        }
+    }
+
+    private fun drawHud(c: Canvas) {
+        val pad = screenW * .045f
+        paint.color = 0xcc111b39.toInt()
+        c.drawRoundRect(pad, screenH * .025f, screenW - pad, screenH * .105f, 22f, 22f, paint)
+        text(c, "SCORE", pad + screenW * .025f, screenH * .055f, screenW * .025f, 0xffa9c5e9.toInt())
+        text(c, "%07d".format(score), pad + screenW * .025f, screenH * .09f, screenW * .044f, Color.WHITE)
+        text(c, "WAVE $wave", screenW / 2f, screenH * .066f, screenW * .034f, CYAN, Paint.Align.CENTER)
+        text(c, "♥ ${"●".repeat(lives.coerceAtLeast(0))}", screenW - pad - screenW * .02f,
+            screenH * .072f, screenW * .034f, RED, Paint.Align.RIGHT)
+        text(c, "WEAPON $weapon", pad + screenW * .025f, screenH * .135f,
+            screenW * .026f, CYAN)
+        text(c, "BOMBS $bombs", screenW - pad - screenW * .02f, screenH * .135f,
+            screenW * .026f, ORANGE, Paint.Align.RIGHT)
+        paint.color = 0x993b4a70.toInt()
+        c.drawRoundRect(bombButton, 18f, 18f, paint)
+        paint.color = ORANGE
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        c.drawCircle(bombButton.centerX(), bombButton.centerY(), screenW * .033f, paint)
+        paint.style = Paint.Style.FILL
+        text(c, "B", bombButton.centerX(), bombButton.centerY() + screenW * .012f,
+            screenW * .035f, Color.WHITE, Paint.Align.CENTER)
+        if (rapidTime > 0f) text(c, "RAPID ${rapidTime.toInt()}s", screenW / 2f,
+            screenH * .17f, screenW * .027f, ORANGE, Paint.Align.CENTER)
+        if (shieldTime > 0f) text(c, "SHIELD ${shieldTime.toInt()}s", screenW / 2f,
+            screenH * .205f, screenW * .027f, BLUE, Paint.Align.CENTER)
+    }
+
+    private fun drawOverlay(c: Canvas) {
+        paint.color = 0xdd05091b.toInt()
+        c.drawRect(0f, 0f, screenW, screenH, paint)
+        if (mode == 0) {
+            text(c, "GALACTIC", screenW / 2f, screenH * .32f, screenW * .105f, Color.WHITE, Paint.Align.CENTER)
+            text(c, "CLUCKDOWN", screenW / 2f, screenH * .42f, screenW * .085f, ORANGE, Paint.Align.CENTER)
+            text(c, "STARFIGHTER ASSAULT", screenW / 2f, screenH * .48f,
+                screenW * .032f, CYAN, Paint.Align.CENTER)
+            drawPlayerPreview(c, screenW / 2f, screenH * .62f)
+            text(c, "DRAG TO MOVE  •  AUTO FIRE", screenW / 2f, screenH * .73f,
+                screenW * .03f, 0xffd6e4ff.toInt(), Paint.Align.CENTER)
+            text(c, "TAP ANYWHERE TO START", screenW / 2f, screenH * .84f,
+                screenW * .038f, GREEN, Paint.Align.CENTER)
+        } else {
+            text(c, "MISSION FAILED", screenW / 2f, screenH * .36f,
+                screenW * .075f, Color.WHITE, Paint.Align.CENTER)
+            text(c, "SCORE  %07d".format(score), screenW / 2f, screenH * .46f,
+                screenW * .045f, CYAN, Paint.Align.CENTER)
+            text(c, "BEST   %07d".format(best), screenW / 2f, screenH * .52f,
+                screenW * .034f, 0xffc4d0e9.toInt(), Paint.Align.CENTER)
+            text(c, "TAP TO RETRY", screenW / 2f, screenH * .72f,
+                screenW * .04f, GREEN, Paint.Align.CENTER)
+        }
+    }
+
+    private fun drawPlayerPreview(c: Canvas, x: Float, y: Float) {
+        val oldX = px; val oldY = py
+        px = x; py = y
+        drawPlayer(c)
+        px = oldX; py = oldY
+    }
+
+    private fun text(c: Canvas, value: String, x: Float, y: Float, size: Float,
+                     color: Int, align: Paint.Align = Paint.Align.LEFT) {
+        paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        paint.textSize = size
+        paint.textAlign = align
+        paint.color = color
+        paint.setShadowLayer(7f, 0f, 2f, 0xaa000000.toInt())
+        c.drawText(value, x, y, paint)
+        paint.clearShadowLayer()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (mode != 1) {
+                    startGame()
+                    return true
+                }
+                if (bombButton.contains(event.x, event.y)) {
+                    touchBomb = true
+                    useBomb()
+                } else {
+                    dragging = true
+                    targetX = event.x
+                    targetY = event.y
+                }
+                performClick()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (mode == 1 && dragging) {
+                    targetX = event.getX(0)
+                    targetY = event.getY(0)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                touchBomb = false
+                return true
+            }
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    private fun startGame() {
+        playerShots.clear()
+        enemies.clear()
+        enemyShots.clear()
+        pickups.clear()
+        particles.clear()
+        boss = null
+        score = 0
+        lives = 3
+        wave = 1
+        weapon = 1
+        bombs = 2
+        shieldTime = 0f
+        rapidTime = 0f
+        spreadTime = 0f
+        invulnerable = 0f
+        spawnClock = .6f
+        fireClock = 0f
+        waveBanner = 1.5f
+        px = screenW / 2f
+        py = screenH * .82f
+        targetX = px
+        targetY = py
+        dragging = false
+        mode = 1
+    }
+
+    companion object {
+        private const val CYAN = 0xff59eaff.toInt()
+        private const val BLUE = 0xff628bff.toInt()
+        private const val ORANGE = 0xffffb34f.toInt()
+        private const val PURPLE = 0xffb56cff.toInt()
+        private const val GREEN = 0xff62ffb0.toInt()
+        private const val RED = 0xffff587c.toInt()
+    }
 }
