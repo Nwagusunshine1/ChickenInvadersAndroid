@@ -1,20 +1,21 @@
 package com.starforge.chickeninvaders
 
 import android.app.Activity
+import android.content.Context
 import android.os.Bundle
 import android.view.*
 import android.graphics.*
 import kotlin.math.*
 import kotlin.random.Random
 
-class GameActivity:Activity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.decorView.systemUiVisibility=5894 or 1024 or 512 or 256;window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setContentView(GameView())}}
+class GameActivity:Activity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.decorView.systemUiVisibility=5894 or 1024 or 512 or 256;window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setContentView(GameView(this))}}
 private data class Bolt(var x:Float,var y:Float)
 private data class Hen(var x:Float,var y:Float,var phase:Float,var hp:Int,var speed:Float)
 private data class Egg(var x:Float,var y:Float,var vx:Float)
 private data class Spark(var x:Float,var y:Float,var vx:Float,var vy:Float,var life:Float,var color:Int)
 private data class Drop(var x:Float,var y:Float,var type:Int)
 
-private class GameView:View{
+private class GameView(context: Context):View(context){
  private val p=Paint(3);private val rng=Random(System.nanoTime());private val stars=Array(100){floatArrayOf(rng.nextFloat(),rng.nextFloat(),.4f+rng.nextFloat()*1.3f,.3f+rng.nextFloat()*1.4f)}
  private val bolts=ArrayList<Bolt>();private val hens=ArrayList<Hen>();private val eggs=ArrayList<Egg>();private val sparks=ArrayList<Spark>();private val drops=ArrayList<Drop>()
  private var w=1f;private var h=1f;private var x=.5f;private var y=.82f;private var tx=.5f;private var ty=.82f;private var finger=false
