@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "831499948945",
+    "project_id": "galactic-cluckdown",
+    "storage_bucket": "galactic-cluckdown.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:831499948945:android:43ab71a9c6e55e3641c030",
+        "android_client_info": {
+          "package_name": "com.starforge.chickeninvaders"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAwEXbK2f00f9AAjVJNDfhfZJfhS5QyrvU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
