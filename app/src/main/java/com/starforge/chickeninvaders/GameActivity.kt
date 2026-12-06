@@ -563,7 +563,6 @@ private class CluckdownView(context: Context) : View(context) {
     }
 
     private fun drawPlayer(c: Canvas) {
-        if (invulnerable > 0f && (elapsed * 12f).toInt() % 2 == 0) return
         val size = screenW * .055f
 
         playerRect.set(
