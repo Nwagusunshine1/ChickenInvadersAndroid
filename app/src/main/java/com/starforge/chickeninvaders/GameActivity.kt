@@ -3,6 +3,7 @@ package com.starforge.chickeninvaders
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -47,6 +48,8 @@ private data class Particle(var x: Float, var y: Float, var vx: Float, var vy: F
 
 private class CluckdownView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val vanguardBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.vanguard)
+    private val playerRect = RectF()
     private val random = Random(System.nanoTime())
     private val stars = Array(115) {
         floatArrayOf(random.nextFloat(), random.nextFloat(), 0.5f + random.nextFloat() * 1.8f,
@@ -89,7 +92,10 @@ private class CluckdownView(context: Context) : View(context) {
     private var bombButton = RectF()
     private var touchBomb = false
 
-    init { isFocusable = true }
+    init {
+        isFocusable = true
+        paint.isFilterBitmap = true
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         screenW = w.toFloat()
@@ -559,32 +565,22 @@ private class CluckdownView(context: Context) : View(context) {
     private fun drawPlayer(c: Canvas) {
         if (invulnerable > 0f && (elapsed * 12f).toInt() % 2 == 0) return
         val size = screenW * .055f
-        val ship = Path().apply {
-            moveTo(px, py - size * 1.25f)
-            lineTo(px + size * .82f, py + size * .65f)
-            lineTo(px, py + size * .3f)
-            lineTo(px - size * .82f, py + size * .65f)
-            close()
-        }
-        paint.shader = LinearGradient(px - size, py - size, px + size, py + size,
-            0xfff2fdff.toInt(), 0xff347be8.toInt(), Shader.TileMode.CLAMP)
-        c.drawPath(ship, paint)
-        paint.shader = null
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f
-        paint.color = CYAN
-        c.drawPath(ship, paint)
-        paint.style = Paint.Style.FILL
-        paint.color = 0xff62efff.toInt()
-        c.drawOval(px - size * .18f, py - size * .35f, px + size * .18f, py + size * .15f, paint)
-        paint.color = ORANGE
-        c.drawOval(px - size * .2f, py + size * .55f, px + size * .2f, py + size * 1.05f, paint)
+
+        playerRect.set(
+            px - size * 1.15f,
+            py - size * 1.15f,
+            px + size * 1.15f,
+            py + size * 1.15f
+        )
+        c.drawBitmap(vanguardBitmap, null, playerRect, paint)
+
         if (shieldTime > 0f) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 4f
             paint.color = BLUE
             c.drawCircle(px, py, size * 1.5f, paint)
             paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE
         }
     }
 
