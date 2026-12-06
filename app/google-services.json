@@ -12,7 +12,20 @@
           "package_name": "com.starforge.chickeninvaders"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "831499948945-dk18jk8knh7l341a9462big9kbcpme60.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.starforge.chickeninvaders",
+            "certificate_hash": "0a8238b8a970fffa149691aa6420b97b54a7cd0d"
+          }
+        },
+        {
+          "client_id": "831499948945-7v5294edfb1oa5o6ctov6pii88lgtpad.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAwEXbK2f00f9AAjVJNDfhfZJfhS5QyrvU"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "831499948945-7v5294edfb1oa5o6ctov6pii88lgtpad.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
