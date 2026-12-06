@@ -74,14 +74,15 @@ private class CluckdownView(context: Context) : View(context) {
     private var best = 0
     private var lives = 3
     private var wave = 1
-    private var weapon = 1
+    private var weapon = 1 // Permanent weapon-power level for the current run
+    private var shotMode = 1 // 1 = single, 3 = triple, 4 = quadruple; resets only when the run ends
     private var bombs = 2
     private var shieldTime = 0f
     private var rapidTime = 0f
-    private var spreadTime = 0f
     private var invulnerable = 0f
     private var boss: Enemy? = null
     private var bossMaxHp = 1
+    private var bossesDefeated = 0 // Increases boss booster drop chance by 3% per boss in each run
     private var mode = 0 // 0 title, 1 playing, 2 game over
     private var waveBanner = 0f
     private var screenShake = 0f
@@ -134,7 +135,6 @@ private class CluckdownView(context: Context) : View(context) {
         screenShake = (screenShake - dt * 32f).coerceAtLeast(0f)
         shieldTime = (shieldTime - dt).coerceAtLeast(0f)
         rapidTime = (rapidTime - dt).coerceAtLeast(0f)
-        spreadTime = (spreadTime - dt).coerceAtLeast(0f)
         invulnerable = (invulnerable - dt).coerceAtLeast(0f)
 
         if (dragging) {
@@ -210,21 +210,52 @@ private class CluckdownView(context: Context) : View(context) {
 
     private fun firePlayerWeapon() {
         val y = py - screenH * .055f
-        val speed = screenW * .0f
-        if (spreadTime > 0f || weapon >= 3) {
-            playerShots.add(PlayerShot(px, y, 0f, 1, 0))
-            playerShots.add(PlayerShot(px - screenW * .025f, y + 5f, -screenW * .18f, 1, 0))
-            playerShots.add(PlayerShot(px + screenW * .025f, y + 5f, screenW * .18f, 1, 0))
-            if (weapon >= 4) {
-                playerShots.add(PlayerShot(px - screenW * .045f, y + 10f, -screenW * .32f, 1, 0))
-                playerShots.add(PlayerShot(px + screenW * .045f, y + 10f, screenW * .32f, 1, 0))
+        val damage = weapon.coerceIn(1, 4)
+        when (shotMode) {
+            4 -> {
+                // Four independent lanes; this remains active until the run ends.
+                playerShots.add(PlayerShot(px - screenW * .036f, y, -screenW * .24f, damage, 0))
+                playerShots.add(PlayerShot(px - screenW * .012f, y, -screenW * .08f, damage, 0))
+                playerShots.add(PlayerShot(px + screenW * .012f, y, screenW * .08f, damage, 0))
+                playerShots.add(PlayerShot(px + screenW * .036f, y, screenW * .24f, damage, 0))
             }
-        } else if (weapon == 2) {
-            playerShots.add(PlayerShot(px - screenW * .018f, y, -screenW * .07f, 1, 0))
-            playerShots.add(PlayerShot(px + screenW * .018f, y, screenW * .07f, 1, 0))
-        } else {
-            playerShots.add(PlayerShot(px, y, speed, 1, 0))
+            3 -> {
+                // Triple Shot remains active until the run ends.
+                playerShots.add(PlayerShot(px, y, 0f, damage, 0))
+                playerShots.add(PlayerShot(px - screenW * .025f, y + 5f, -screenW * .18f, damage, 0))
+                playerShots.add(PlayerShot(px + screenW * .025f, y + 5f, screenW * .18f, damage, 0))
+            }
+            else -> playerShots.add(PlayerShot(px, y, 0f, damage, 0))
         }
+    }
+
+    private fun randomPickupType(): Int {
+        // All six pickup types can drop from defeated ordinary enemies.
+        val roll = random.nextFloat()
+        return when {
+            roll < .25f -> 0 // Weapon power
+            roll < .43f -> 1 // Shield
+            roll < .61f -> 2 // Rapid Fire
+            roll < .78f -> 3 // Health
+            roll < .92f -> 4 // Triple Shot
+            else -> 5        // Quadruple Shot (rarest)
+        }
+    }
+
+    private fun maybeDropPickup(x: Float, y: Float) {
+        // Ordinary enemies have a fixed 45% booster drop chance.
+        if (random.nextFloat() < .45f) {
+            pickups.add(Pickup(x, y, randomPickupType()))
+        }
+    }
+
+    private fun maybeDropBossPickup(x: Float, y: Float) {
+        // First boss: 50%; each additional defeated boss adds 3 percentage points, capped at 100%.
+        val dropChance = (0.50f + bossesDefeated * 0.03f).coerceAtMost(1f)
+        if (random.nextFloat() < dropChance) {
+            pickups.add(Pickup(x, y, randomPickupType()))
+        }
+        bossesDefeated++
     }
 
     private fun spawnFormation() {
@@ -282,7 +313,7 @@ private class CluckdownView(context: Context) : View(context) {
                     burst(currentBoss.x, currentBoss.y, ORANGE, 70)
                     boss = null
                     bombs = min(5, bombs + 1)
-                    pickups.add(Pickup(screenW / 2f, currentBoss.y, 3))
+                    maybeDropBossPickup(currentBoss.x, currentBoss.y)
                     screenShake = 18f
                 }
             } else {
@@ -297,7 +328,7 @@ private class CluckdownView(context: Context) : View(context) {
                         if (enemy.hp <= 0) {
                             score += (if (enemy.type == 2) 300 else if (enemy.type == 1) 180 else 100) * wave
                             burst(enemy.x, enemy.y, if (enemy.type == 2) PURPLE else ORANGE, 18)
-                            if (random.nextFloat() < .16f) pickups.add(Pickup(enemy.x, enemy.y, random.nextInt(4)))
+                            maybeDropPickup(enemy.x, enemy.y)
                             enemies.removeAt(j)
                         }
                         break
@@ -337,10 +368,12 @@ private class CluckdownView(context: Context) : View(context) {
 
     private fun applyPickup(type: Int) {
         when (type) {
-            0 -> weapon = min(4, weapon + 1)
-            1 -> shieldTime = 8f
+            0 -> weapon = min(4, weapon + 1) // Permanent damage upgrade for this run
+            1 -> shieldTime = 10f
             2 -> rapidTime = 10f
-            3 -> { bombs = min(5, bombs + 1); lives = min(5, lives + 1) }
+            3 -> lives = min(5, lives + 1) // Health pickup restores one life
+            4 -> shotMode = max(shotMode, 3) // Triple Shot cannot downgrade Quadruple Shot
+            5 -> shotMode = 4 // Quadruple Shot has priority over Triple Shot
         }
         score += 250
     }
@@ -367,6 +400,7 @@ private class CluckdownView(context: Context) : View(context) {
             burst(it.x, it.y, CYAN, 45)
             if (it.hp <= 0) {
                 score += 5000
+                maybeDropBossPickup(it.x, it.y)
                 boss = null
             }
         }
@@ -423,7 +457,14 @@ private class CluckdownView(context: Context) : View(context) {
             paint.clearShadowLayer()
         }
         pickups.forEach { item ->
-            val color = when (item.type) { 0 -> CYAN; 1 -> BLUE; 2 -> ORANGE; else -> GREEN }
+            val color = when (item.type) {
+                0 -> CYAN
+                1 -> BLUE
+                2 -> ORANGE
+                3 -> GREEN
+                4 -> PURPLE
+                else -> 0xffffd45e.toInt()
+            }
             paint.color = color
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 3f
@@ -433,8 +474,16 @@ private class CluckdownView(context: Context) : View(context) {
                 item.x + screenW * .023f, item.y + screenW * .023f, 9f, 9f, paint)
             c.restore()
             paint.style = Paint.Style.FILL
-            text(c, when (item.type) { 0 -> "W"; 1 -> "S"; 2 -> "R"; else -> "+" },
-                item.x, item.y + screenW * .011f, screenW * .028f, color, Paint.Align.CENTER)
+            val pickupLabel = when (item.type) {
+                0 -> "W"
+                1 -> "S"
+                2 -> "R"
+                3 -> "+"
+                4 -> "T"
+                else -> "Q"
+            }
+            text(c, pickupLabel, item.x, item.y + screenW * .011f,
+                screenW * .028f, color, Paint.Align.CENTER)
         }
         particles.forEach {
             paint.color = Color.argb((it.life.coerceIn(0f, 1f) * 255).toInt(),
@@ -548,7 +597,7 @@ private class CluckdownView(context: Context) : View(context) {
         text(c, "WAVE $wave", screenW / 2f, screenH * .066f, screenW * .034f, CYAN, Paint.Align.CENTER)
         text(c, "♥ ${"●".repeat(lives.coerceAtLeast(0))}", screenW - pad - screenW * .02f,
             screenH * .072f, screenW * .034f, RED, Paint.Align.RIGHT)
-        text(c, "WEAPON $weapon", pad + screenW * .025f, screenH * .135f,
+        text(c, "WEAPON $weapon  SHOT x$shotMode", pad + screenW * .025f, screenH * .135f,
             screenW * .026f, CYAN)
         text(c, "BOMBS $bombs", screenW - pad - screenW * .02f, screenH * .135f,
             screenW * .026f, ORANGE, Paint.Align.RIGHT)
@@ -656,6 +705,7 @@ private class CluckdownView(context: Context) : View(context) {
         pickups.clear()
         particles.clear()
         boss = null
+        bossesDefeated = 0
         score = 0
         lives = 3
         wave = 1
@@ -663,7 +713,7 @@ private class CluckdownView(context: Context) : View(context) {
         bombs = 2
         shieldTime = 0f
         rapidTime = 0f
-        spreadTime = 0f
+        shotMode = 1
         invulnerable = 0f
         spawnClock = .6f
         waveInProgress = false
