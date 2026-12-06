@@ -22,6 +22,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 class GameActivity : Activity() {
+    private lateinit var gameView: CluckdownView
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -33,8 +34,19 @@ class GameActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-        setContentView(CluckdownView(this))
+        gameView = CluckdownView(this)
+        setContentView(gameView)
     }
+    override fun onPause() {
+        gameView.pauseRendering()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gameView.resumeRendering()
+    }
+
 }
 
 private data class PlayerShot(var x: Float, var y: Float, val vx: Float, val damage: Int, val kind: Int)
@@ -91,10 +103,21 @@ private class CluckdownView(context: Context) : View(context) {
     private var screenShake = 0f
     private var bombButton = RectF()
     private var touchBomb = false
+    private var renderingEnabled = true
 
     init {
         isFocusable = true
         paint.isFilterBitmap = true
+    }
+
+    fun pauseRendering() {
+        renderingEnabled = false
+    }
+
+    fun resumeRendering() {
+        lastFrame = 0L
+        renderingEnabled = true
+        invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -109,6 +132,7 @@ private class CluckdownView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (!renderingEnabled) return
         super.onDraw(canvas)
         val now = System.nanoTime()
         val dt = if (lastFrame == 0L) 0f else ((now - lastFrame) / 1_000_000_000f).coerceIn(0f, 0.035f)
