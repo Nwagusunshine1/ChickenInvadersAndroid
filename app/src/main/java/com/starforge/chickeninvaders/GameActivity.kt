@@ -59,9 +59,28 @@ private data class Pickup(var x: Float, var y: Float, val type: Int, var spin: F
 private data class Particle(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, val color: Int, val size: Float)
 
 private class CluckdownView(context: Context) : View(context) {
+    private val storage = GameStorage(context)
+    private val profile = storage.load()
+    private val hangar = HangarManager(profile) { storage.save(profile) }
+    private val cloudSync: CloudSyncManager = LocalCloudSyncManager()
+    private var selectedShip = 0
+    private var selectedStage = 1
+    private var lobbyTab = 0
+    private var toastMessage = ""
+    private var toastUntil = 0L
+    private var magnetTime = 0f
+    private var collectedCoins = 0
+    private var collectedCards = 0
+    private var runStage = 1
+    private var reserveUsed = false
+    private data class CoinDrop(var x: Float, var y: Float, var vx: Float, var vy: Float, val value: Int, var gem: Boolean = false)
+    private val coins = ArrayList<CoinDrop>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var backgroundGradient: LinearGradient? = null
     private val vanguardBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.vanguard)
     private val playerRect = RectF()
+    private val enemyPath = Path()
+    private val bossPath = Path()
     private val random = Random(System.nanoTime())
     private val stars = Array(115) {
         floatArrayOf(random.nextFloat(), random.nextFloat(), 0.5f + random.nextFloat() * 1.8f,
@@ -98,7 +117,7 @@ private class CluckdownView(context: Context) : View(context) {
     private var boss: Enemy? = null
     private var bossMaxHp = 1
     private var bossesDefeated = 0 // Increases boss booster drop chance by 3% per boss in each run
-    private var mode = 0 // 0 title, 1 playing, 2 game over
+    private var mode = 0 // 0 lobby, 1 playing, 2 game over, 3 map, 4 pause, 5 settings, 6 hangar
     private var waveBanner = 0f
     private var screenShake = 0f
     private var bombButton = RectF()
@@ -123,6 +142,11 @@ private class CluckdownView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         screenW = w.toFloat()
         screenH = h.toFloat()
+        backgroundGradient = LinearGradient(
+            0f, 0f, screenW, screenH,
+            intArrayOf(0xff05091b.toInt(), 0xff111b3c.toInt(), 0xff25143c.toInt()),
+            null, Shader.TileMode.CLAMP
+        )
         px = screenW / 2f
         py = screenH * 0.82f
         targetX = px
@@ -151,20 +175,21 @@ private class CluckdownView(context: Context) : View(context) {
             text(canvas, if (boss != null) "BOSS INCOMING" else "WAVE $wave",
                 screenW / 2f, screenH * .28f, screenW * .065f, CYAN, Paint.Align.CENTER)
         }
-        postInvalidateOnAnimation()
+        if (mode == 1 || System.currentTimeMillis() < toastUntil) postInvalidateOnAnimation()
     }
 
     private fun update(dt: Float) {
+        if (mode != 1) return
         elapsed += dt
         stars.forEach {
             it[1] += dt * it[3]
             if (it[1] > 1f) { it[1] = 0f; it[0] = random.nextFloat() }
         }
-        if (mode != 1) return
         waveBanner = (waveBanner - dt).coerceAtLeast(0f)
         screenShake = (screenShake - dt * 32f).coerceAtLeast(0f)
         shieldTime = (shieldTime - dt).coerceAtLeast(0f)
         rapidTime = (rapidTime - dt).coerceAtLeast(0f)
+        magnetTime = (magnetTime - dt).coerceAtLeast(0f)
         invulnerable = (invulnerable - dt).coerceAtLeast(0f)
 
         if (dragging) {
@@ -220,6 +245,13 @@ private class CluckdownView(context: Context) : View(context) {
             drop.y += screenH * .13f * dt
             drop.spin += dt * 3f
         }
+        for (coin in coins) {
+            coin.vy += screenH * .15f * dt; coin.x += coin.vx * dt; coin.y += coin.vy * dt
+            coin.vx *= (1f - dt * 1.4f).coerceAtLeast(0f)
+            val magnet = screenW * if (coin.gem) .13f else .12f
+            val dx = px - coin.x; val dy = py - coin.y; val d = kotlin.math.sqrt(dx*dx + dy*dy)
+            if (d < magnet || magnetTime > 0f) { val pull = screenH * (if (magnetTime > 0f) 1f else 1f - d / magnet) * dt * 3f; coin.x += dx / max(1f,d) * pull; coin.y += dy / max(1f,d) * pull }
+        }
         for (particle in particles) {
             particle.x += particle.vx * dt
             particle.y += particle.vy * dt
@@ -235,27 +267,65 @@ private class CluckdownView(context: Context) : View(context) {
             waveBanner = 1.7f
             spawnClock = 1.25f
             if (wave % 3 == 0 && lives < 5) lives++
+            if (wave > 5) completeStage()
+        }
+    }
+
+    private fun completeStage() {
+        if (mode != 1) return
+        val starsEarned = if (lives >= 3) 3 else if (lives == 2) 2 else 1
+        profile.stars[runStage] = max(profile.stars[runStage] ?: 0, starsEarned)
+        val reward = 400 + starsEarned * 200
+        profile.coins += reward
+        if (runStage % 5 == 0) { profile.cards += 3; collectedCards += 3 }
+        profile.bestScore = max(profile.bestScore, score)
+        storage.save(profile); mode = 7
+    }
+
+    private fun addPlayerShot(x: Float, y: Float, vx: Float, damage: Int, kind: Int) {
+        if (playerShots.size < 70) {
+            playerShots.add(PlayerShot(x, y, vx, damage, kind))
+        }
+    }
+
+    private fun addEnemyShot(x: Float, y: Float, vx: Float, vy: Float, heavy: Boolean) {
+        if (enemyShots.size < 100) {
+            enemyShots.add(EnemyShot(x, y, vx, vy, heavy))
         }
     }
 
     private fun firePlayerWeapon() {
+        if (playerShots.size >= 70) return
         val y = py - screenH * .055f
         val damage = weapon.coerceIn(1, 4)
         when (shotMode) {
             4 -> {
                 // Four independent lanes; this remains active until the run ends.
-                playerShots.add(PlayerShot(px - screenW * .036f, y, -screenW * .24f, damage, 0))
-                playerShots.add(PlayerShot(px - screenW * .012f, y, -screenW * .08f, damage, 0))
-                playerShots.add(PlayerShot(px + screenW * .012f, y, screenW * .08f, damage, 0))
-                playerShots.add(PlayerShot(px + screenW * .036f, y, screenW * .24f, damage, 0))
+                addPlayerShot(px - screenW * .036f, y, -screenW * .24f, damage, 0)
+                addPlayerShot(px - screenW * .012f, y, -screenW * .08f, damage, 0)
+                addPlayerShot(px + screenW * .012f, y, screenW * .08f, damage, 0)
+                addPlayerShot(px + screenW * .036f, y, screenW * .24f, damage, 0)
             }
             3 -> {
                 // Triple Shot remains active until the run ends.
-                playerShots.add(PlayerShot(px, y, 0f, damage, 0))
-                playerShots.add(PlayerShot(px - screenW * .025f, y + 5f, -screenW * .18f, damage, 0))
-                playerShots.add(PlayerShot(px + screenW * .025f, y + 5f, screenW * .18f, damage, 0))
+                addPlayerShot(px, y, 0f, damage, 0)
+                addPlayerShot(px - screenW * .025f, y + 5f, -screenW * .18f, damage, 0)
+                addPlayerShot(px + screenW * .025f, y + 5f, screenW * .18f, damage, 0)
             }
-            else -> playerShots.add(PlayerShot(px, y, 0f, damage, 0))
+            else -> addPlayerShot(px, y, 0f, damage, 0)
+        }
+        val rank = profile.ranks[profile.activeShip] ?: 1
+        val extraCannons = (rank - 1).coerceIn(0, 4)
+        for (lane in 0 until extraCannons) {
+            val side = if (lane % 2 == 0) -1f else 1f
+            val spread = (lane / 2 + 1) * screenW * .021f
+            addPlayerShot(px + side * spread, y + screenH*.005f, side * screenW * .1f, damage, 0)
+        }
+        profile.equippedDrones.forEachIndexed { index, id ->
+            val offset = if(index == 0) -1f else 1f
+            val x = px + offset * screenW * .095f
+            val vx = if(id == "missile") offset * screenW * .08f else 0f
+            addPlayerShot(x, py - screenH*.045f, vx, 1, 0)
         }
     }
 
@@ -268,13 +338,19 @@ private class CluckdownView(context: Context) : View(context) {
             roll < .61f -> 2 // Rapid Fire
             roll < .78f -> 3 // Health
             roll < .92f -> 4 // Triple Shot
-            else -> 5        // Quadruple Shot (rarest)
+            roll < .94f -> 5 // Quadruple Shot
+            else -> 6       // Coin magnet
         }
+    }
+
+    private fun dropCoins(x: Float, y: Float, amount: Int, gem: Boolean) {
+        val count = if (gem) 1 else amount
+        repeat(count.coerceAtMost((100 - coins.size).coerceAtLeast(0))) { val a = random.nextFloat() * 6.28f; val v = screenW * (.18f + random.nextFloat() * .42f); coins.add(CoinDrop(x, y, cos(a)*v, sin(a)*v-screenH*.12f, if (gem) 1 else if (amount == 5) 5 else 1, gem)) }
     }
 
     private fun maybeDropPickup(x: Float, y: Float) {
         // Ordinary enemies have a fixed 45% booster drop chance.
-        if (random.nextFloat() < .45f) {
+        if (random.nextFloat() < .45f && pickups.size < 20) {
             pickups.add(Pickup(x, y, randomPickupType()))
         }
     }
@@ -282,7 +358,7 @@ private class CluckdownView(context: Context) : View(context) {
     private fun maybeDropBossPickup(x: Float, y: Float) {
         // First boss: 50%; each additional defeated boss adds 3 percentage points, capped at 100%.
         val dropChance = (0.50f + bossesDefeated * 0.03f).coerceAtMost(1f)
-        if (random.nextFloat() < dropChance) {
+        if (random.nextFloat() < dropChance && pickups.size < 20) {
             pickups.add(Pickup(x, y, randomPickupType()))
         }
         bossesDefeated++
@@ -318,14 +394,14 @@ private class CluckdownView(context: Context) : View(context) {
         val dy = py - enemy.y
         val length = max(1f, kotlin.math.sqrt(dx * dx + dy * dy))
         val speed = screenH * .25f
-        enemyShots.add(EnemyShot(enemy.x, enemy.y, dx / length * speed * .45f, dy / length * speed, false))
+        addEnemyShot(enemy.x, enemy.y, dx / length * speed * .45f, dy / length * speed, false)
     }
 
     private fun fireBoss(b: Enemy) {
         val speed = screenH * .27f
         for (offset in -2..2) {
-            enemyShots.add(EnemyShot(b.x + offset * screenW * .035f, b.y + screenH * .04f,
-                offset * screenW * .08f, speed, true))
+            addEnemyShot(b.x + offset * screenW * .035f, b.y + screenH * .04f,
+                offset * screenW * .08f, speed, true)
         }
     }
 
@@ -339,6 +415,8 @@ private class CluckdownView(context: Context) : View(context) {
                 currentBoss.hp -= shot.damage
                 hit = true
                 if (currentBoss.hp <= 0) {
+                    dropCoins(currentBoss.x, currentBoss.y, 12, true)
+                    if (random.nextFloat() < .65f) { profile.cards++; collectedCards++; storage.save(profile) }
                     score += 5000 + wave * 300
                     burst(currentBoss.x, currentBoss.y, ORANGE, 70)
                     boss = null
@@ -356,6 +434,8 @@ private class CluckdownView(context: Context) : View(context) {
                         hit = true
                         burst(enemy.x, enemy.y, CYAN, 3)
                         if (enemy.hp <= 0) {
+                            dropCoins(enemy.x, enemy.y, if (random.nextFloat() < .3f) 5 else 1, random.nextFloat() < .025f)
+                            if (random.nextFloat() < .015f) { profile.cards++; collectedCards++; storage.save(profile) }
                             score += (if (enemy.type == 2) 300 else if (enemy.type == 1) 180 else 100) * wave
                             burst(enemy.x, enemy.y, if (enemy.type == 2) PURPLE else ORANGE, 18)
                             maybeDropPickup(enemy.x, enemy.y)
@@ -386,6 +466,13 @@ private class CluckdownView(context: Context) : View(context) {
         boss?.let {
             if (abs(it.x - px) < screenW * .13f && abs(it.y - py) < screenH * .08f) damagePlayer()
         }
+        for (i in coins.indices.reversed()) {
+            val coin = coins[i]
+            if (abs(coin.x - px) < screenW * .06f && abs(coin.y - py) < screenH * .055f) {
+                if (coin.gem) profile.gems += coin.value else { profile.coins += coin.value; collectedCoins += coin.value }
+                storage.save(profile); coins.removeAt(i)
+            } else if (coin.y > screenH + 20f) coins.removeAt(i)
+        }
         for (i in pickups.indices.reversed()) {
             val item = pickups[i]
             if (abs(item.x - px) < screenW * .065f && abs(item.y - py) < screenH * .06f) {
@@ -404,6 +491,7 @@ private class CluckdownView(context: Context) : View(context) {
             3 -> lives = min(5, lives + 1) // Health pickup restores one life
             4 -> shotMode = max(shotMode, 3) // Triple Shot cannot downgrade Quadruple Shot
             5 -> shotMode = 4 // Quadruple Shot has priority over Triple Shot
+            6 -> magnetTime = 8f
         }
         score += 250
     }
@@ -414,9 +502,12 @@ private class CluckdownView(context: Context) : View(context) {
         invulnerable = 1.4f
         screenShake = 16f
         burst(px, py, RED, 24)
-        if (lives <= 0) {
-            best = max(best, score)
-            mode = 2
+        if (lives <= 0 && !reserveUsed && profile.reserveShip != profile.activeShip) {
+            reserveUsed = true; profile.activeShip=profile.reserveShip; lives=1; invulnerable=2f
+            enemies.clear(); enemyShots.clear(); burst(px,py,CYAN,60); storage.save(profile)
+        } else if (lives <= 0) {
+            best = max(best, score); profile.bestScore=max(profile.bestScore,score)
+            storage.save(profile); mode = 2
         }
     }
 
@@ -445,10 +536,12 @@ private class CluckdownView(context: Context) : View(context) {
             if (s.y > screenH + 30f || s.x < -30f || s.x > screenW + 30f) enemyShots.removeAt(i)
         }
         for (i in particles.indices.reversed()) if (particles[i].life <= 0f) particles.removeAt(i)
+        for (i in coins.indices.reversed()) if (coins[i].y > screenH + 30f) coins.removeAt(i)
     }
 
     private fun burst(x: Float, y: Float, color: Int, amount: Int) {
-        repeat(amount) {
+        val allowed = amount.coerceAtMost((180 - particles.size).coerceAtLeast(0))
+        repeat(allowed) {
             val angle = random.nextFloat() * 6.28318f
             val speed = screenH * (.035f + random.nextFloat() * .22f)
             particles.add(Particle(x, y, cos(angle) * speed, sin(angle) * speed,
@@ -457,9 +550,7 @@ private class CluckdownView(context: Context) : View(context) {
     }
 
     private fun drawBackground(c: Canvas) {
-        paint.shader = LinearGradient(0f, 0f, screenW, screenH,
-            intArrayOf(0xff05091b.toInt(), 0xff111b3c.toInt(), 0xff25143c.toInt()),
-            null, Shader.TileMode.CLAMP)
+        paint.shader = backgroundGradient
         c.drawRect(0f, 0f, screenW, screenH, paint)
         paint.shader = null
         stars.forEach {
@@ -475,14 +566,12 @@ private class CluckdownView(context: Context) : View(context) {
         boss?.let { drawBoss(c, it) }
         playerShots.forEach { shot ->
             paint.color = CYAN
-            paint.setShadowLayer(14f, 0f, 0f, CYAN)
             c.drawRoundRect(shot.x - screenW * .006f, shot.y - screenH * .035f,
                 shot.x + screenW * .006f, shot.y + screenH * .012f, 8f, 8f, paint)
             paint.clearShadowLayer()
         }
         enemyShots.forEach { shot ->
             paint.color = if (shot.heavy) ORANGE else RED
-            paint.setShadowLayer(10f, 0f, 0f, paint.color)
             c.drawCircle(shot.x, shot.y, if (shot.heavy) screenW * .012f else screenW * .008f, paint)
             paint.clearShadowLayer()
         }
@@ -493,7 +582,8 @@ private class CluckdownView(context: Context) : View(context) {
                 2 -> ORANGE
                 3 -> GREEN
                 4 -> PURPLE
-                else -> 0xffffd45e.toInt()
+                5 -> 0xffffd45e.toInt()
+                else -> 0xff69ffd8.toInt()
             }
             paint.color = color
             paint.style = Paint.Style.STROKE
@@ -510,10 +600,16 @@ private class CluckdownView(context: Context) : View(context) {
                 2 -> "R"
                 3 -> "+"
                 4 -> "T"
-                else -> "Q"
+                5 -> "Q"
+                else -> "M"
             }
             text(c, pickupLabel, item.x, item.y + screenW * .011f,
                 screenW * .028f, color, Paint.Align.CENTER)
+        }
+        coins.forEach { coin ->
+            paint.color = if (coin.gem) 0xff61fff0.toInt() else 0xffffd456.toInt()
+            c.drawCircle(coin.x, coin.y, screenW * if (coin.gem) .012f else .009f, paint)
+            paint.clearShadowLayer()
         }
         particles.forEach {
             paint.color = Color.argb((it.life.coerceIn(0f, 1f) * 255).toInt(),
@@ -521,14 +617,20 @@ private class CluckdownView(context: Context) : View(context) {
             c.drawCircle(it.x, it.y, it.size * (0.4f + it.life), paint)
         }
         drawPlayer(c)
+        profile.equippedDrones.take(2).forEachIndexed { i, id ->
+            val dx=if(i==0) -screenW*.095f else screenW*.095f
+            val drone=ShipCatalog.drones.first { it.id==id }
+            paint.color=drone.color
+            c.drawCircle(px+dx,py+screenH*.015f,screenW*.018f,paint); paint.clearShadowLayer()
+        }
     }
 
     private fun drawEnemy(c: Canvas, e: Enemy) {
         val size = screenW * when (e.type) { 2 -> .05f; 1 -> .043f; else -> .035f }
         val color = when (e.type) { 2 -> PURPLE; 1 -> ORANGE; else -> 0xffff547c.toInt() }
         paint.color = color
-        paint.setShadowLayer(12f, 0f, 0f, color)
-        val body = Path().apply {
+        val body = enemyPath.apply {
+            reset()
             moveTo(e.x, e.y + size)
             lineTo(e.x - size, e.y - size * .45f)
             lineTo(e.x - size * .45f, e.y - size * .25f)
@@ -557,8 +659,8 @@ private class CluckdownView(context: Context) : View(context) {
         val top = b.y - screenH * .055f
         val bottom = b.y + screenH * .055f
         paint.color = PURPLE
-        paint.setShadowLayer(18f, 0f, 0f, PURPLE)
-        val path = Path().apply {
+        val path = bossPath.apply {
+            reset()
             moveTo(b.x - half, b.y)
             lineTo(b.x - half * .72f, top)
             lineTo(b.x, top - screenH * .035f)
@@ -611,9 +713,13 @@ private class CluckdownView(context: Context) : View(context) {
         val pad = screenW * .045f
         paint.color = 0xcc111b39.toInt()
         c.drawRoundRect(pad, screenH * .025f, screenW - pad, screenH * .105f, 22f, 22f, paint)
-        text(c, "SCORE", pad + screenW * .025f, screenH * .055f, screenW * .025f, 0xffa9c5e9.toInt())
+        paint.color = 0xff314d7d.toInt()
+        c.drawRoundRect(pad, screenH * .026f, pad + screenW * .105f, screenH * .095f, 16f, 16f, paint)
+        text(c, "Ⅱ", pad + screenW * .052f, screenH * .074f, screenW * .045f, Color.WHITE, Paint.Align.CENTER)
+        text(c, "SCORE", pad + screenW * .12f, screenH * .055f, screenW * .025f, 0xffa9c5e9.toInt())
         text(c, "%07d".format(score), pad + screenW * .025f, screenH * .09f, screenW * .044f, Color.WHITE)
         text(c, "WAVE $wave", screenW / 2f, screenH * .066f, screenW * .034f, CYAN, Paint.Align.CENTER)
+        text(c, "+${collectedCoins} COINS", screenW / 2f, screenH * .103f, screenW * .024f, 0xffffd45e.toInt(), Paint.Align.CENTER)
         text(c, "♥ ${"●".repeat(lives.coerceAtLeast(0))}", screenW - pad - screenW * .02f,
             screenH * .072f, screenW * .034f, RED, Paint.Align.RIGHT)
         text(c, "WEAPON $weapon  SHOT x$shotMode", pad + screenW * .025f, screenH * .135f,
@@ -636,28 +742,99 @@ private class CluckdownView(context: Context) : View(context) {
     }
 
     private fun drawOverlay(c: Canvas) {
-        paint.color = 0xdd05091b.toInt()
+        paint.color = 0xe9080b20.toInt()
         c.drawRect(0f, 0f, screenW, screenH, paint)
-        if (mode == 0) {
-            text(c, "GALACTIC", screenW / 2f, screenH * .32f, screenW * .105f, Color.WHITE, Paint.Align.CENTER)
-            text(c, "CLUCKDOWN", screenW / 2f, screenH * .42f, screenW * .085f, ORANGE, Paint.Align.CENTER)
-            text(c, "STARFIGHTER ASSAULT", screenW / 2f, screenH * .48f,
-                screenW * .032f, CYAN, Paint.Align.CENTER)
-            drawPlayerPreview(c, screenW / 2f, screenH * .62f)
-            text(c, "DRAG TO MOVE  •  AUTO FIRE", screenW / 2f, screenH * .73f,
-                screenW * .03f, 0xffd6e4ff.toInt(), Paint.Align.CENTER)
-            text(c, "TAP ANYWHERE TO START", screenW / 2f, screenH * .84f,
-                screenW * .038f, GREEN, Paint.Align.CENTER)
-        } else {
-            text(c, "MISSION FAILED", screenW / 2f, screenH * .36f,
-                screenW * .075f, Color.WHITE, Paint.Align.CENTER)
-            text(c, "SCORE  %07d".format(score), screenW / 2f, screenH * .46f,
-                screenW * .045f, CYAN, Paint.Align.CENTER)
-            text(c, "BEST   %07d".format(best), screenW / 2f, screenH * .52f,
-                screenW * .034f, 0xffc4d0e9.toInt(), Paint.Align.CENTER)
-            text(c, "TAP TO RETRY", screenW / 2f, screenH * .72f,
-                screenW * .04f, GREEN, Paint.Align.CENTER)
+        val center = screenW / 2f
+        fun label(value: String, y: Float, size: Float, color: Int = Color.WHITE) = text(c, value, center, y, size, color, Paint.Align.CENTER)
+        fun button(value: String, y: Float, width: Float = .72f, color: Int = CYAN) {
+            val rect = RectF(center-screenW*width/2, y-screenH*.033f, center+screenW*width/2, y+screenH*.022f)
+            paint.color = 0xff182448.toInt(); paint.style = Paint.Style.FILL; c.drawRoundRect(rect, 20f,20f,paint)
+            paint.color = color; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; c.drawRoundRect(rect,20f,20f,paint); paint.style=Paint.Style.FILL
+            text(c,value,center,y+screenH*.008f,screenW*.037f,Color.WHITE,Paint.Align.CENTER)
         }
+        when (mode) {
+            0 -> {
+                label("STARFIGHTER", screenH*.13f, screenW*.075f)
+                label("ASSAULT", screenH*.19f, screenW*.055f, ORANGE)
+                text(c, "◉ ${profile.coins}", screenW*.08f, screenH*.055f, screenW*.035f, 0xffffd45e.toInt())
+                text(c, "◆ ${profile.gems}   ▣ ${profile.cards}", screenW*.92f, screenH*.055f, screenW*.03f, CYAN, Paint.Align.RIGHT)
+                drawPlayerPreview(c, center, screenH*.39f)
+                val ship = ShipCatalog.ships.first { it.id == profile.activeShip }
+                label(ship.name + "  " + "★".repeat(profile.ranks[ship.id] ?: 1), screenH*.49f, screenW*.042f, ship.color)
+                label(ship.skill, screenH*.53f, screenW*.03f, 0xffb9c9eb.toInt())
+                label("${profile.name}  •  BEST ${profile.bestScore}", screenH*.58f, screenW*.028f, 0xff9cafdc.toInt())
+                button("PLAY  ·  STAGE $selectedStage", screenH*.68f, .75f, GREEN)
+                button("HANGAR     •     ${profile.equippedDrones.size}/2 DRONES", screenH*.77f, .82f)
+                button("DAILY REWARD  +250 COINS", screenH*.86f, .82f, ORANGE)
+                text(c,"⚙ SETTINGS",screenW*.5f,screenH*.95f,screenW*.03f,Color.WHITE,Paint.Align.CENTER)
+            }
+            3 -> {
+                label("GALAXY MAP",screenH*.12f,screenW*.07f)
+                label("Select a stage • bosses every 5 missions",screenH*.17f,screenW*.029f,0xffa9c5e9.toInt())
+                for (i in 0 until 15) {
+                    val stage=i+1; val col=i%3; val row=i/3
+                    val x=screenW*(.2f+col*.3f); val y=screenH*(.27f+row*.105f)
+                    paint.color=if(stage<=max(1,selectedStage+1)) 0xff24365f.toInt() else 0xff141a32.toInt()
+                    c.drawCircle(x,y,screenW*.075f,paint); paint.color=if(stage==selectedStage) CYAN else 0xff66759b.toInt(); paint.style=Paint.Style.STROKE; paint.strokeWidth=3f;c.drawCircle(x,y,screenW*.075f,paint);paint.style=Paint.Style.FILL
+                    text(c,if(stage%5==0) "♛" else "$stage",x,y+screenW*.014f,screenW*.04f,if(stage%5==0) ORANGE else Color.WHITE,Paint.Align.CENTER)
+                    text(c,"★".repeat(profile.stars[stage]?:0),x,y+screenW*.105f,screenW*.022f,0xffffd45e.toInt(),Paint.Align.CENTER)
+                }
+                label("STAGE $selectedStage  ${if(selectedStage%5==0) "BOSS MISSION" else "ALIEN SECTOR"}",screenH*.81f,screenW*.036f)
+                button("BOOSTERS: OFF   •   LAUNCH",screenH*.89f,.82f,GREEN)
+                text(c,"‹ BACK",screenW*.1f,screenH*.08f,screenW*.035f,Color.WHITE)
+            }
+            4 -> {
+                label("PAUSED",screenH*.30f,screenW*.08f)
+                button("RESUME",screenH*.43f,.65f,GREEN)
+                button("RESTART LEVEL",screenH*.53f,.72f)
+                button("SOUND ${if(profile.sound) "ON" else "OFF"}   •   MUSIC ${if(profile.music) "ON" else "OFF"}",screenH*.63f,.86f,ORANGE)
+                button("QUIT TO LOBBY",screenH*.73f,.72f,RED)
+            }
+            5 -> {
+                label("SETTINGS",screenH*.24f,screenW*.075f)
+                button("SOUND ${if(profile.sound) "ON" else "OFF"}",screenH*.40f,.76f,ORANGE)
+                button("MUSIC ${if(profile.music) "ON" else "OFF"}",screenH*.50f,.76f,ORANGE)
+                button("LINK ACCOUNT / CLOUD SAVE",screenH*.62f,.86f,CYAN)
+                button("BACK TO LOBBY",screenH*.75f,.72f,GREEN)
+                label("Guest profile saves on this device",screenH*.84f,screenW*.028f,0xffa9c5e9.toInt())
+            }
+            6 -> {
+                label("WARSHIP HANGAR",screenH*.10f,screenW*.065f)
+                val ship=ShipCatalog.ships[selectedShip]
+                drawPlayerPreview(c,center,screenH*.22f)
+                label("${ship.name}  ${"★".repeat(profile.ranks[ship.id]?:1)}",screenH*.32f,screenW*.041f,ship.color)
+                label(ship.description,screenH*.36f,screenW*.028f,0xffb8c8eb.toInt())
+                label("Skill: ${ship.skill}",screenH*.40f,screenW*.028f,ship.color)
+                button("‹     ${ship.name}     ›",screenH*.48f,.9f)
+                val owned=ship.id in profile.ships
+                button(if(owned) "EQUIP WARSHIP" else "BUY  ${ship.coinCost} COINS  /  ${ship.gemCost} GEMS",screenH*.57f,.9f,GREEN)
+                button("UPGRADE RANK  •  ${profile.cards} CARDS",screenH*.66f,.9f,ORANGE)
+                button("SET AS RESERVE WARSHIP",screenH*.71f,.86f,ship.color)
+                label("COMBAT DRONES  (EQUIP UP TO 2)",screenH*.75f,screenW*.03f)
+                ShipCatalog.drones.forEachIndexed { i,d ->
+                    val y=screenH*(.80f+i*.047f)
+                    text(c,"${d.name}  ${if(d.id in profile.equippedDrones) "✓" else if(d.id in profile.drones) "EQUIP" else "${d.cost} C"}",center,y,screenW*.026f,d.color,Paint.Align.CENTER)
+                }
+                text(c,"‹ BACK",screenW*.1f,screenH*.08f,screenW*.035f,Color.WHITE)
+            }
+            7 -> {
+                label("SECTOR CLEARED",screenH*.32f,screenW*.075f,GREEN)
+                label("${"★".repeat(profile.stars[runStage]?:1)}",screenH*.44f,screenW*.085f,0xffffd45e.toInt())
+                label("SCORE $score   •   +${400 + (profile.stars[runStage]?:1)*200} COINS",screenH*.52f,screenW*.032f,CYAN)
+                label("SHIP CARDS +${if(runStage%5==0) 3 else collectedCards}",screenH*.57f,screenW*.03f,ORANGE)
+                button("NEXT LEVEL",screenH*.69f,.72f,GREEN)
+                button("LOBBY",screenH*.79f,.58f)
+            }
+            2 -> {
+                label("MISSION FAILED",screenH*.34f,screenW*.075f)
+                label("SCORE  %07d".format(score),screenH*.44f,screenW*.045f,CYAN)
+                label("BEST   %07d".format(profile.bestScore),screenH*.50f,screenW*.034f,0xffc4d0e9.toInt())
+                button("REVIVE ONCE",screenH*.63f,.78f,ORANGE)
+                button("RETRY LEVEL",screenH*.73f,.72f,GREEN)
+                button("LOBBY",screenH*.83f,.58f)
+            }
+        }
+        if (System.currentTimeMillis() < toastUntil) label(toastMessage,screenH*.93f,screenW*.03f,ORANGE)
     }
 
     private fun drawPlayerPreview(c: Canvas, x: Float, y: Float) {
@@ -682,10 +859,13 @@ private class CluckdownView(context: Context) : View(context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (mode != 1) {
-                    startGame()
+                    handleMenuTap(event.x, event.y)
+                    performClick()
                     return true
                 }
-                if (bombButton.contains(event.x, event.y)) {
+                if (event.x >= screenW * .045f && event.x <= screenW * .15f && event.y >= screenH * .025f && event.y <= screenH * .095f) {
+                    mode = 4
+                } else if (bombButton.contains(event.x, event.y)) {
                     touchBomb = true
                     useBomb()
                 } else {
@@ -712,6 +892,53 @@ private class CluckdownView(context: Context) : View(context) {
         return true
     }
 
+    private fun handleMenuTap(x: Float, y: Float) {
+        fun message(value: String) { toastMessage=value; toastUntil=System.currentTimeMillis()+2200 }
+        when(mode) {
+            0 -> when {
+                y > screenH*.91f -> mode=5
+                y > screenH*.82f -> { val reward=storage.claimDailyReward(profile); message(if(reward>0) "Daily reward collected: +$reward coins" else "Daily reward already collected today") }
+                y > screenH*.73f -> { mode=6; selectedShip=ShipCatalog.ships.indexOfFirst { it.id==profile.activeShip }.coerceAtLeast(0) }
+                y > screenH*.62f -> mode=3
+            }
+            3 -> if(y < screenH*.2f && x < screenW*.25f) mode=0 else if(y > screenH*.84f) { runStage=selectedStage; mode=1; startGame() } else if(y > screenH*.2f && y < screenH*.78f) {
+                val col=((x/screenW-.05f)/.3f).toInt().coerceIn(0,2)
+                val row=((y/screenH-.22f)/.105f).toInt().coerceIn(0,4)
+                selectedStage=(row*3+col+1).coerceIn(1,15)
+            }
+            4 -> when {
+                y < screenH*.48f -> { mode=1; lastFrame=System.nanoTime() }
+                y < screenH*.58f -> { mode=1; startGame() }
+                y < screenH*.68f -> { profile.sound=!profile.sound; profile.music=!profile.music; storage.save(profile) }
+                else -> { mode=0; storage.save(profile) }
+            }
+            5 -> when {
+                y < screenH*.46f -> profile.sound=!profile.sound
+                y < screenH*.56f -> profile.music=!profile.music
+                y < screenH*.68f -> cloudSync.linkAccount { ok, msg -> message(msg) }
+                else -> mode=0
+            }.also { storage.save(profile) }
+            6 -> {
+                val ship=ShipCatalog.ships[selectedShip]
+                when {
+                    y < screenH*.12f -> mode=0
+                    y in (screenH*.44f..screenH*.52f) -> selectedShip=(selectedShip+(if(x<screenW/2) ShipCatalog.ships.size-1 else 1))%ShipCatalog.ships.size
+                    y in (screenH*.53f..screenH*.61f) -> message(hangar.buyOrEquip(ship))
+                    y in (screenH*.62f..screenH*.69f) -> message(hangar.upgrade(ship))
+                    y in (screenH*.69f..screenH*.75f) -> { if(ship.id in profile.ships && ship.id != profile.activeShip) { profile.reserveShip=ship.id; storage.save(profile); message("${ship.name} assigned as reserve") } else message("Choose an owned ship different from your active ship") }
+                    y > screenH*.77f -> { val i=((y/screenH-.79f)/.047f).toInt().coerceIn(0,2); message(hangar.toggleDrone(ShipCatalog.drones[i])) }
+                }
+            }
+            2 -> when {
+                y < screenH*.68f -> { lives=1; invulnerable=3f; mode=1; message("Revived with temporary invulnerability") }
+                y < screenH*.78f -> { mode=1; startGame() }
+                else -> mode=0
+            }
+            7 -> if (y < screenH*.75f) { selectedStage=(runStage%15)+1; runStage=selectedStage; startGame() } else mode=0
+        }
+        invalidate()
+    }
+
     override fun performClick(): Boolean {
         super.performClick()
         return true
@@ -722,8 +949,11 @@ private class CluckdownView(context: Context) : View(context) {
         enemies.clear()
         enemyShots.clear()
         pickups.clear()
+        coins.clear()
         particles.clear()
         boss = null
+        reserveUsed = false
+        collectedCoins = 0; collectedCards = 0
         bossesDefeated = 0
         score = 0
         lives = 3
@@ -732,6 +962,8 @@ private class CluckdownView(context: Context) : View(context) {
         bombs = 2
         shieldTime = 0f
         rapidTime = 0f
+        magnetTime = 0f
+        screenShake = 0f
         shotMode = 1
         invulnerable = 0f
         spawnClock = .6f
@@ -744,6 +976,7 @@ private class CluckdownView(context: Context) : View(context) {
         targetY = py
         dragging = false
         mode = 1
+        lastFrame = System.nanoTime()
     }
 
     companion object {
