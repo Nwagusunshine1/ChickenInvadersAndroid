@@ -846,27 +846,27 @@ canvas.restore()
             }
             6 -> {
                 text(c, "STARSHIP HANGAR", screenW * 0.5f, screenH * 0.09f,
-                    uiUnit * 0.055f, GOLD, Paint.Align.CENTER)
+                    uiUnit * 0.055f, 0xffffd45e.toInt(), Paint.Align.CENTER)
 
                 // Ship information panel — left
                 val ship = ShipCatalog.ships[selectedShip]
                 text(c, ship.name.uppercase(), screenW * 0.19f,
                     screenH * 0.29f, uiUnit * 0.045f, CYAN, Paint.Align.CENTER)
                 text(c, ship.description, screenW * 0.19f,
-                    screenH * 0.38f, uiUnit * 0.022f, WHITE, Paint.Align.CENTER)
+                    screenH * 0.38f, uiUnit * 0.022f, Color.WHITE, Paint.Align.CENTER)
                 text(c, "WEAPON  •  SHIELD  •  SPEED", screenW * 0.19f,
-                    screenH * 0.48f, uiUnit * 0.018f, GOLD, Paint.Align.CENTER)
+                    screenH * 0.48f, uiUnit * 0.018f, 0xffffd45e.toInt(), Paint.Align.CENTER)
 
                 // Featured spacecraft — centre
                 drawPlayerPreview(c, screenW * 0.51f, screenH * 0.51f)
 
                 // Ship controls — right
                 text(c, "SHIP SELECTION", screenW * 0.82f,
-                    screenH * 0.28f, uiUnit * 0.025f, WHITE, Paint.Align.CENTER)
+                    screenH * 0.28f, uiUnit * 0.025f, Color.WHITE, Paint.Align.CENTER)
                 rightButton("PREVIOUS / NEXT", screenH * 0.40f, 0.28f, BLUE)
                 rightButton(if (ship.id in profile.ships) "EQUIP SHIP" else "PURCHASE SHIP",
                     screenH * 0.55f, 0.28f, CYAN)
-                rightButton("UPGRADE", screenH * 0.68f, 0.28f, GOLD)
+                rightButton("UPGRADE", screenH * 0.68f, 0.28f, 0xffffd45e.toInt())
                 rightButton("RESERVE SHIP", screenH * 0.78f, 0.28f, BLUE)
                 rightButton("DRONE SUPPORT", screenH * 0.87f, 0.28f, CYAN)
                 rightButton("BACK", screenH * 0.95f, 0.20f, BLUE)
