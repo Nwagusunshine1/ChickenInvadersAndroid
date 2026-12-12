@@ -78,7 +78,6 @@ private class CluckdownView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var backgroundGradient: LinearGradient? = null
     private val vanguardBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.vanguard)
-    private val hangarBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.nebula_hangar)
     private val playerRect = RectF()
     private val enemyPath = Path()
     private val bossPath = Path()
@@ -95,7 +94,6 @@ private class CluckdownView(context: Context) : View(context) {
 
     private var screenW = 1f
     private var screenH = 1f
-    private var uiUnit = 1f
     private var px = 0f
     private var py = 0f
     private var targetX = 0f
@@ -144,7 +142,6 @@ private class CluckdownView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         screenW = w.toFloat()
         screenH = h.toFloat()
-        uiUnit = min(screenW, screenH)
         backgroundGradient = LinearGradient(
             0f, 0f, screenW, screenH,
             intArrayOf(0xff05091b.toInt(), 0xff111b3c.toInt(), 0xff25143c.toInt()),
@@ -154,8 +151,8 @@ private class CluckdownView(context: Context) : View(context) {
         py = screenH * 0.82f
         targetX = px
         targetY = py
-        bombButton.set(screenW - uiUnit * 0.19f, screenH * 0.82f,
-            screenW - uiUnit * 0.045f, screenH * 0.91f)
+        bombButton.set(screenW - screenW * 0.19f, screenH * 0.82f,
+            screenW - screenW * 0.045f, screenH * 0.91f)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -170,13 +167,9 @@ private class CluckdownView(context: Context) : View(context) {
             canvas.translate((random.nextFloat() - .5f) * screenShake, (random.nextFloat() - .5f) * screenShake)
         }
         drawBackground(canvas)
-        if (mode == 1 || mode == 4) {
-            drawWorld(canvas)
-        }
-canvas.restore()
-        if (mode == 1 || mode == 4) {
-            drawHud(canvas)
-        }
+        if (mode == 1) drawWorld(canvas)
+        canvas.restore()
+        if (mode == 1) drawHud(canvas)
         if (mode != 1) drawOverlay(canvas)
         if (waveBanner > 0f && mode == 1) {
             text(canvas, if (boss != null) "BOSS INCOMING" else "WAVE $wave",
@@ -556,39 +549,44 @@ canvas.restore()
         }
     }
 
+    private val menuHangarBitmap by lazy {
+        BitmapFactory.decodeResource(context.resources, R.drawable.nebula_hangar)
+    }
+
     private fun drawBackground(c: Canvas) {
-        if (mode == 6 && hangarBitmap != null) {
-            val bitmap = hangarBitmap
-            val scale = maxOf(
-                screenW / bitmap.width.toFloat(),
-                screenH / bitmap.height.toFloat()
-            )
-            val drawW = bitmap.width * scale
-            val drawH = bitmap.height * scale
-            val left = (screenW - drawW) / 2f
-            val top = (screenH - drawH) / 2f
-
-            c.save()
-            c.clipRect(0f, 0f, screenW, screenH)
-            c.drawBitmap(
-                bitmap,
-                null,
-                RectF(left, top, left + drawW, top + drawH),
-                paint
-            )
-            c.restore()
-            return
+        if (mode == 0) {
+            val bitmap = menuHangarBitmap
+            if (bitmap != null) {
+                val viewRatio = screenW / screenH.coerceAtLeast(1f)
+                val imageRatio = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
+                val src = if (imageRatio > viewRatio) {
+                    val cropWidth = (bitmap.height * viewRatio).toInt().coerceIn(1, bitmap.width)
+                    val left = (bitmap.width - cropWidth) / 2
+                    android.graphics.Rect(left, 0, left + cropWidth, bitmap.height)
+                } else {
+                    val cropHeight = (bitmap.width / viewRatio).toInt().coerceIn(1, bitmap.height)
+                    val top = (bitmap.height - cropHeight) / 2
+                    android.graphics.Rect(0, top, bitmap.width, top + cropHeight)
+                }
+                paint.color = Color.WHITE
+                paint.alpha = 255
+                c.drawBitmap(bitmap, src, android.graphics.RectF(0f, 0f, screenW, screenH), paint)
+                paint.color = 0x99030A18.toInt()
+                c.drawRect(0f, 0f, screenW, screenH, paint)
+                paint.color = 0x55205D9C
+                c.drawRect(0f, 0f, screenW, screenH * .58f, paint)
+            }
+        } else {
+            paint.shader = backgroundGradient
+            c.drawRect(0f, 0f, screenW, screenH, paint)
+            paint.shader = null
+            stars.forEach {
+                paint.color = Color.argb(100 + (it[2] * 50).toInt().coerceIn(0, 120), 180, 220, 255)
+                c.drawCircle(it[0] * screenW, it[1] * screenH, it[2], paint)
+            }
+            paint.color = 0x183b70ff
+            c.drawCircle(screenW * .82f, screenH * .3f, screenW * .22f, paint)
         }
-
-        paint.shader = backgroundGradient
-        c.drawRect(0f, 0f, screenW, screenH, paint)
-        paint.shader = null
-        stars.forEach {
-            paint.color = Color.argb(100 + (it[2] * 50).toInt().coerceIn(0, 120), 180, 220, 255)
-            c.drawCircle(it[0] * screenW, it[1] * screenH, it[2], paint)
-        }
-        paint.color = 0x183b70ff
-        c.drawCircle(screenW * .82f, screenH * .3f, screenW * .22f, paint)
     }
 
     private fun drawWorld(c: Canvas) {
@@ -596,13 +594,13 @@ canvas.restore()
         boss?.let { drawBoss(c, it) }
         playerShots.forEach { shot ->
             paint.color = CYAN
-            c.drawRoundRect(shot.x - uiUnit * .006f, shot.y - uiUnit * .035f,
-                shot.x + uiUnit * .006f, shot.y + uiUnit * .012f, 8f, 8f, paint)
+            c.drawRoundRect(shot.x - screenW * .006f, shot.y - screenH * .035f,
+                shot.x + screenW * .006f, shot.y + screenH * .012f, 8f, 8f, paint)
             paint.clearShadowLayer()
         }
         enemyShots.forEach { shot ->
             paint.color = if (shot.heavy) ORANGE else RED
-            c.drawCircle(shot.x, shot.y, if (shot.heavy) uiUnit * .012f else uiUnit * .008f, paint)
+            c.drawCircle(shot.x, shot.y, if (shot.heavy) screenW * .012f else screenW * .008f, paint)
             paint.clearShadowLayer()
         }
         pickups.forEach { item ->
@@ -617,11 +615,11 @@ canvas.restore()
             }
             paint.color = color
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = uiUnit * .004f
+            paint.strokeWidth = 3f
             c.save()
             c.rotate(item.spin * 40f, item.x, item.y)
-            c.drawRoundRect(item.x - uiUnit * .023f, item.y - uiUnit * .023f,
-                item.x + uiUnit * .023f, item.y + uiUnit * .023f, 9f, 9f, paint)
+            c.drawRoundRect(item.x - screenW * .023f, item.y - screenW * .023f,
+                item.x + screenW * .023f, item.y + screenW * .023f, 9f, 9f, paint)
             c.restore()
             paint.style = Paint.Style.FILL
             val pickupLabel = when (item.type) {
@@ -633,8 +631,8 @@ canvas.restore()
                 5 -> "Q"
                 else -> "M"
             }
-            text(c, pickupLabel, item.x, item.y + uiUnit * .011f,
-                uiUnit * .028f, color, Paint.Align.CENTER)
+            text(c, pickupLabel, item.x, item.y + screenW * .011f,
+                screenW * .028f, color, Paint.Align.CENTER)
         }
         coins.forEach { coin ->
             paint.color = if (coin.gem) 0xff61fff0.toInt() else 0xffffd456.toInt()
@@ -656,7 +654,7 @@ canvas.restore()
     }
 
     private fun drawEnemy(c: Canvas, e: Enemy) {
-        val size = uiUnit * when (e.type) { 2 -> .05f; 1 -> .043f; else -> .035f }
+        val size = screenW * when (e.type) { 2 -> .05f; 1 -> .043f; else -> .035f }
         val color = when (e.type) { 2 -> PURPLE; 1 -> ORANGE; else -> 0xffff547c.toInt() }
         paint.color = color
         val body = enemyPath.apply {
@@ -685,15 +683,15 @@ canvas.restore()
     }
 
     private fun drawBoss(c: Canvas, b: Enemy) {
-        val half = uiUnit * .17f
-        val top = b.y - uiUnit * .055f
-        val bottom = b.y + uiUnit * .055f
+        val half = screenW * .17f
+        val top = b.y - screenH * .055f
+        val bottom = b.y + screenH * .055f
         paint.color = PURPLE
         val path = bossPath.apply {
             reset()
             moveTo(b.x - half, b.y)
             lineTo(b.x - half * .72f, top)
-            lineTo(b.x, top - uiUnit * .035f)
+            lineTo(b.x, top - screenH * .035f)
             lineTo(b.x + half * .72f, top)
             lineTo(b.x + half, b.y)
             lineTo(b.x + half * .62f, bottom)
@@ -706,12 +704,12 @@ canvas.restore()
         paint.color = 0xffffd45e.toInt()
         c.drawCircle(b.x - half * .4f, b.y, screenW * .018f, paint)
         c.drawCircle(b.x + half * .4f, b.y, screenW * .018f, paint)
-        val bar = uiUnit * .55f
+        val bar = screenW * .55f
         paint.color = 0xff252b4b.toInt()
         c.drawRoundRect(screenW / 2f - bar / 2f, screenH * .13f,
             screenW / 2f + bar / 2f, screenH * .145f, 8f, 8f, paint)
         text(c, "BOSS HP ${b.hp} / $bossMaxHp", screenW / 2f,
-            screenH * .12f, uiUnit * .027f, Color.WHITE, Paint.Align.CENTER)
+            screenH * .12f, screenW * .027f, Color.WHITE, Paint.Align.CENTER)
         paint.color = RED
         val ratio = (b.hp.toFloat() / bossMaxHp).coerceIn(0f, 1f)
         c.drawRoundRect(screenW / 2f - bar / 2f, screenH * .13f,
@@ -719,7 +717,7 @@ canvas.restore()
     }
 
     private fun drawPlayer(c: Canvas) {
-        val size = uiUnit * .055f
+        val size = screenW * .055f
 
         playerRect.set(
             px - size * 1.15f,
@@ -731,7 +729,7 @@ canvas.restore()
 
         if (shieldTime > 0f) {
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = uiUnit * 0.01f
+            paint.strokeWidth = 4f
             paint.color = BLUE
             c.drawCircle(px, py, size * 1.5f, paint)
             paint.style = Paint.Style.FILL
@@ -740,40 +738,118 @@ canvas.restore()
     }
 
     private fun drawHud(c: Canvas) {
-        val pad = uiUnit * .045f
+        val pad = screenW * .045f
         paint.color = 0xcc111b39.toInt()
-        c.drawRoundRect(pad, screenH * .025f, screenW - pad, screenH * .105f, uiUnit * 0.055f, uiUnit * 0.055f, paint)
+        c.drawRoundRect(pad, screenH * .025f, screenW - pad, screenH * .105f, 22f, 22f, paint)
         paint.color = 0xff314d7d.toInt()
-        c.drawRoundRect(pad, screenH * .026f, pad + uiUnit * .105f, screenH * .095f, uiUnit * 0.04f, uiUnit * 0.04f, paint)
-        text(c, "Ⅱ", pad + uiUnit * .052f, screenH * .074f, uiUnit * .045f, Color.WHITE, Paint.Align.CENTER)
-        text(c, "SCORE", pad + uiUnit * .12f, screenH * .055f, uiUnit * .025f, 0xffa9c5e9.toInt())
-        text(c, "%07d".format(score), pad + uiUnit * .025f, screenH * .09f, uiUnit * .044f, Color.WHITE)
-        text(c, "WAVE $wave", screenW / 2f, screenH * .066f, uiUnit * .034f, CYAN, Paint.Align.CENTER)
-        text(c, "+${collectedCoins} COINS", screenW / 2f, screenH * .103f, uiUnit * .024f, 0xffffd45e.toInt(), Paint.Align.CENTER)
-        text(c, "♥ ${"●".repeat(lives.coerceAtLeast(0))}", screenW - pad - uiUnit * .02f,
-            screenH * .072f, uiUnit * .034f, RED, Paint.Align.RIGHT)
-        text(c, "WEAPON $weapon  SHOT x$shotMode", pad + uiUnit * .025f, screenH * .135f,
-            uiUnit * .026f, CYAN)
-        text(c, "BOMBS $bombs", screenW - pad - uiUnit * .02f, screenH * .135f,
-            uiUnit * .026f, ORANGE, Paint.Align.RIGHT)
+        c.drawRoundRect(pad, screenH * .026f, pad + screenW * .105f, screenH * .095f, 16f, 16f, paint)
+        text(c, "Ⅱ", pad + screenW * .052f, screenH * .074f, screenW * .045f, Color.WHITE, Paint.Align.CENTER)
+        text(c, "SCORE", pad + screenW * .12f, screenH * .055f, screenW * .025f, 0xffa9c5e9.toInt())
+        text(c, "%07d".format(score), pad + screenW * .025f, screenH * .09f, screenW * .044f, Color.WHITE)
+        text(c, "WAVE $wave", screenW / 2f, screenH * .066f, screenW * .034f, CYAN, Paint.Align.CENTER)
+        text(c, "+${collectedCoins} COINS", screenW / 2f, screenH * .103f, screenW * .024f, 0xffffd45e.toInt(), Paint.Align.CENTER)
+        text(c, "♥ ${"●".repeat(lives.coerceAtLeast(0))}", screenW - pad - screenW * .02f,
+            screenH * .072f, screenW * .034f, RED, Paint.Align.RIGHT)
+        text(c, "WEAPON $weapon  SHOT x$shotMode", pad + screenW * .025f, screenH * .135f,
+            screenW * .026f, CYAN)
+        text(c, "BOMBS $bombs", screenW - pad - screenW * .02f, screenH * .135f,
+            screenW * .026f, ORANGE, Paint.Align.RIGHT)
         paint.color = 0x993b4a70.toInt()
-        c.drawRoundRect(bombButton, uiUnit * 0.045f, uiUnit * 0.045f, paint)
+        c.drawRoundRect(bombButton, 18f, 18f, paint)
         paint.color = ORANGE
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = uiUnit * 0.0075f
-        c.drawCircle(bombButton.centerX(), bombButton.centerY(), uiUnit * .033f, paint)
+        paint.strokeWidth = 3f
+        c.drawCircle(bombButton.centerX(), bombButton.centerY(), screenW * .033f, paint)
         paint.style = Paint.Style.FILL
-        text(c, "B", bombButton.centerX(), bombButton.centerY() + uiUnit * .012f,
-            uiUnit * .035f, Color.WHITE, Paint.Align.CENTER)
+        text(c, "B", bombButton.centerX(), bombButton.centerY() + screenW * .012f,
+            screenW * .035f, Color.WHITE, Paint.Align.CENTER)
         if (rapidTime > 0f) text(c, "RAPID ${rapidTime.toInt()}s", screenW / 2f,
-            screenH * .17f, uiUnit * .027f, ORANGE, Paint.Align.CENTER)
+            screenH * .17f, screenW * .027f, ORANGE, Paint.Align.CENTER)
         if (shieldTime > 0f) text(c, "SHIELD ${shieldTime.toInt()}s", screenW / 2f,
-            screenH * .205f, uiUnit * .027f, BLUE, Paint.Align.CENTER)
+            screenH * .205f, screenW * .027f, BLUE, Paint.Align.CENTER)
+    }
+
+
+    private fun drawPremiumMenu(c: Canvas) {
+        val w = screenW
+        val h = screenH
+        val center = w / 2f
+        val gold = 0xffffd36b.toInt()
+        val muted = 0xffb7cce8.toInt()
+
+        fun panel(left: Float, top: Float, right: Float, bottom: Float,
+                  fill: Int = 0xd9142946.toInt(), edge: Int = 0xff3978a8.toInt()) {
+            val r = RectF(left, top, right, bottom)
+            paint.style = Paint.Style.FILL
+            paint.color = fill
+            c.drawRoundRect(r, 15f, 15f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
+            paint.color = edge
+            c.drawRoundRect(r, 15f, 15f, paint)
+            paint.style = Paint.Style.FILL
+        }
+
+        // Pilot and currency header.
+        panel(w*.025f, h*.025f, w*.975f, h*.105f, 0xe90a1930.toInt(), 0xff547da8.toInt())
+        text(c, profile.name, w*.055f, h*.061f, w*.034f, Color.WHITE)
+        text(c, "PILOT  •  BEST ${profile.bestScore}", w*.055f, h*.087f,
+            w*.021f, muted)
+        text(c, "◉ ${profile.coins}", w*.55f, h*.062f, w*.027f, gold)
+        text(c, "◆ ${profile.gems}", w*.77f, h*.062f, w*.027f, CYAN)
+        panel(w*.87f, h*.035f, w*.96f, h*.092f, 0xff172d49.toInt(), gold)
+        text(c, "⚙", w*.915f, h*.077f, w*.052f, Color.WHITE, Paint.Align.CENTER)
+
+        // Game identity.
+        text(c, "NEBULA STRIKE", center, h*.155f, w*.075f, Color.WHITE, Paint.Align.CENTER)
+        text(c, "S P A C E   D E F E N D E R", center, h*.187f,
+            w*.025f, CYAN, Paint.Align.CENTER)
+
+        // Featured warship.
+        drawPlayerPreview(c, center, h*.355f)
+        val ship = ShipCatalog.ships.first { it.id == profile.activeShip }
+        text(c, ship.name.uppercase(), center, h*.455f, w*.043f,
+            ship.color, Paint.Align.CENTER)
+        text(c, ship.skill, center, h*.488f, w*.025f, muted, Paint.Align.CENTER)
+
+        // Daily reward.
+        panel(w*.27f, h*.505f, w*.73f, h*.55f, 0xd92b2630.toInt(), 0xffb88a3e.toInt())
+        text(c, "✦  DAILY REWARD  +250 COINS  ✦", center, h*.535f,
+            w*.024f, gold, Paint.Align.CENTER)
+
+        // Main navigation cards.
+        fun menuCard(x: Float, y: Float, heading: String, sub: String, color: Int) {
+            panel(x-w*.215f, y-h*.036f, x+w*.215f, y+h*.036f,
+                0xe9142947.toInt(), color)
+            text(c, heading, x, y-h*.003f, w*.031f, Color.WHITE, Paint.Align.CENTER)
+            text(c, sub, x, y+h*.021f, w*.019f, muted, Paint.Align.CENTER)
+        }
+
+        menuCard(w*.27f, h*.605f, "CAMPAIGN", "100 MISSIONS", CYAN)
+        menuCard(w*.73f, h*.605f, "BOSS CHALLENGE", "18 EPIC BOSSES", gold)
+        menuCard(w*.27f, h*.705f, "ENDLESS", "SURVIVE THE SWARM", 0xffa47cff.toInt())
+        menuCard(w*.73f, h*.705f, "HANGAR", "SELECT WARSHIP", 0xff48d9b0.toInt())
+
+        // Bottom navigation.
+        panel(w*.025f, h*.835f, w*.975f, h*.965f,
+            0xed081426.toInt(), 0xff315b83.toInt())
+
+        val navX = listOf(.10f, .30f, .50f, .70f, .90f)
+        val navIcon = listOf("⌘", "▣", "☷", "★", "♛")
+        val navName = listOf("TECH", "STORE", "MISSIONS", "AWARDS", "RANK")
+        for (i in navX.indices) {
+            val x = w * navX[i]
+            text(c, navIcon[i], x, h*.895f, w*.047f,
+                if (i == 2) CYAN else gold, Paint.Align.CENTER)
+            text(c, navName[i], x, h*.935f, w*.019f,
+                Color.WHITE, Paint.Align.CENTER)
+        }
+        text(c, "VERSION  •  SPACE DEFENDER", center, h*.982f,
+            w*.016f, muted, Paint.Align.CENTER)
     }
 
     private fun drawOverlay(c: Canvas) {
-        paint.color = 0xe9080b20.toInt()
-        paint.color = if (mode == 6) 0x9905091b.toInt() else 0xee05091b.toInt()
+        paint.color = if (mode == 0) 0x18030A18 else 0xe9080b20.toInt()
         c.drawRect(0f, 0f, screenW, screenH, paint)
         val center = screenW / 2f
         fun label(value: String, y: Float, size: Float, color: Int = Color.WHITE) = text(c, value, center, y, size, color, Paint.Align.CENTER)
@@ -783,37 +859,8 @@ canvas.restore()
             paint.color = color; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; c.drawRoundRect(rect,20f,20f,paint); paint.style=Paint.Style.FILL
             text(c,value,center,y+screenH*.008f,screenW*.037f,Color.WHITE,Paint.Align.CENTER)
         }
-        fun rightButton(value: String, y: Float, width: Float = .28f, color: Int = CYAN) {
-            val x = screenW * .82f
-            val rect = RectF(x-screenW*width/2, y-screenH*.033f,
-                x+screenW*width/2, y+screenH*.022f)
-            paint.color = 0xff182448.toInt()
-            paint.style = Paint.Style.FILL
-            c.drawRoundRect(rect, 20f, 20f, paint)
-            paint.color = color
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2f
-            c.drawRoundRect(rect, 20f, 20f, paint)
-            paint.style = Paint.Style.FILL
-            text(c, value, x, y+screenH*.008f, screenW*.025f, Color.WHITE, Paint.Align.CENTER)
-        }
-
         when (mode) {
-            0 -> {
-                label("STARFIGHTER", screenH*.13f, screenW*.075f)
-                label("ASSAULT", screenH*.19f, screenW*.055f, ORANGE)
-                text(c, "◉ ${profile.coins}", screenW*.08f, screenH*.055f, screenW*.035f, 0xffffd45e.toInt())
-                text(c, "◆ ${profile.gems}   ▣ ${profile.cards}", screenW*.92f, screenH*.055f, screenW*.03f, CYAN, Paint.Align.RIGHT)
-                drawPlayerPreview(c, center, screenH*.39f)
-                val ship = ShipCatalog.ships.first { it.id == profile.activeShip }
-                label(ship.name + "  " + "★".repeat(profile.ranks[ship.id] ?: 1), screenH*.49f, screenW*.042f, ship.color)
-                label(ship.skill, screenH*.53f, screenW*.03f, 0xffb9c9eb.toInt())
-                label("${profile.name}  •  BEST ${profile.bestScore}", screenH*.58f, screenW*.028f, 0xff9cafdc.toInt())
-                button("PLAY  ·  STAGE $selectedStage", screenH*.68f, .75f, GREEN)
-                button("HANGAR     •     ${profile.equippedDrones.size}/2 DRONES", screenH*.77f, .82f)
-                button("DAILY REWARD  +250 COINS", screenH*.86f, .82f, ORANGE)
-                text(c,"⚙ SETTINGS",screenW*.5f,screenH*.95f,screenW*.03f,Color.WHITE,Paint.Align.CENTER)
-            }
+            0 -> drawPremiumMenu(c)
             3 -> {
                 label("GALAXY MAP",screenH*.12f,screenW*.07f)
                 label("Select a stage • bosses every 5 missions",screenH*.17f,screenW*.029f,0xffa9c5e9.toInt())
@@ -845,31 +892,23 @@ canvas.restore()
                 label("Guest profile saves on this device",screenH*.84f,screenW*.028f,0xffa9c5e9.toInt())
             }
             6 -> {
-                text(c, "STARSHIP HANGAR", screenW * 0.5f, screenH * 0.09f,
-                    uiUnit * 0.055f, 0xffffd45e.toInt(), Paint.Align.CENTER)
-
-                // Ship information panel — left
-                val ship = ShipCatalog.ships[selectedShip]
-                text(c, ship.name.uppercase(), screenW * 0.19f,
-                    screenH * 0.29f, uiUnit * 0.045f, CYAN, Paint.Align.CENTER)
-                text(c, ship.description, screenW * 0.19f,
-                    screenH * 0.38f, uiUnit * 0.022f, Color.WHITE, Paint.Align.CENTER)
-                text(c, "WEAPON  •  SHIELD  •  SPEED", screenW * 0.19f,
-                    screenH * 0.48f, uiUnit * 0.018f, 0xffffd45e.toInt(), Paint.Align.CENTER)
-
-                // Featured spacecraft — centre
-                drawPlayerPreview(c, screenW * 0.51f, screenH * 0.51f)
-
-                // Ship controls — right
-                text(c, "SHIP SELECTION", screenW * 0.82f,
-                    screenH * 0.28f, uiUnit * 0.025f, Color.WHITE, Paint.Align.CENTER)
-                rightButton("PREVIOUS / NEXT", screenH * 0.40f, 0.28f, BLUE)
-                rightButton(if (ship.id in profile.ships) "EQUIP SHIP" else "PURCHASE SHIP",
-                    screenH * 0.55f, 0.28f, CYAN)
-                rightButton("UPGRADE", screenH * 0.68f, 0.28f, 0xffffd45e.toInt())
-                rightButton("RESERVE SHIP", screenH * 0.78f, 0.28f, BLUE)
-                rightButton("DRONE SUPPORT", screenH * 0.87f, 0.28f, CYAN)
-                rightButton("BACK", screenH * 0.95f, 0.20f, BLUE)
+                label("WARSHIP HANGAR",screenH*.10f,screenW*.065f)
+                val ship=ShipCatalog.ships[selectedShip]
+                drawPlayerPreview(c,center,screenH*.22f)
+                label("${ship.name}  ${"★".repeat(profile.ranks[ship.id]?:1)}",screenH*.32f,screenW*.041f,ship.color)
+                label(ship.description,screenH*.36f,screenW*.028f,0xffb8c8eb.toInt())
+                label("Skill: ${ship.skill}",screenH*.40f,screenW*.028f,ship.color)
+                button("‹     ${ship.name}     ›",screenH*.48f,.9f)
+                val owned=ship.id in profile.ships
+                button(if(owned) "EQUIP WARSHIP" else "BUY  ${ship.coinCost} COINS  /  ${ship.gemCost} GEMS",screenH*.57f,.9f,GREEN)
+                button("UPGRADE RANK  •  ${profile.cards} CARDS",screenH*.66f,.9f,ORANGE)
+                button("SET AS RESERVE WARSHIP",screenH*.71f,.86f,ship.color)
+                label("COMBAT DRONES  (EQUIP UP TO 2)",screenH*.75f,screenW*.03f)
+                ShipCatalog.drones.forEachIndexed { i,d ->
+                    val y=screenH*(.80f+i*.047f)
+                    text(c,"${d.name}  ${if(d.id in profile.equippedDrones) "✓" else if(d.id in profile.drones) "EQUIP" else "${d.cost} C"}",center,y,screenW*.026f,d.color,Paint.Align.CENTER)
+                }
+                text(c,"‹ BACK",screenW*.1f,screenH*.08f,screenW*.035f,Color.WHITE)
             }
             7 -> {
                 label("SECTOR CLEARED",screenH*.32f,screenW*.075f,GREEN)
@@ -949,11 +988,37 @@ canvas.restore()
     private fun handleMenuTap(x: Float, y: Float) {
         fun message(value: String) { toastMessage=value; toastUntil=System.currentTimeMillis()+2200 }
         when(mode) {
-            0 -> when {
-                y > screenH*.91f -> mode=5
-                y > screenH*.82f -> { val reward=storage.claimDailyReward(profile); message(if(reward>0) "Daily reward collected: +$reward coins" else "Daily reward already collected today") }
-                y > screenH*.73f -> { mode=6; selectedShip=ShipCatalog.ships.indexOfFirst { it.id==profile.activeShip }.coerceAtLeast(0) }
-                y > screenH*.62f -> mode=3
+            0 -> {
+                when {
+                    y < screenH*.12f && x > screenW*.85f -> mode = 5
+                    y < screenH*.12f && x > screenW*.48f -> message("Currency store coming soon")
+                    y in screenH*.49f..screenH*.56f && x in screenW*.27f..screenW*.73f -> {
+                        val reward = storage.claimDailyReward(profile)
+                        message(if (reward > 0) "Daily reward collected: +$reward coins"
+                            else "Daily reward already collected today")
+                    }
+                    y in screenH*.56f..screenH*.66f && x < screenW*.5f -> mode = 3
+                    y in screenH*.56f..screenH*.66f && x >= screenW*.5f ->
+                        message("Boss Challenge is coming soon")
+                    y in screenH*.66f..screenH*.78f && x < screenW*.5f ->
+                        message("Endless mode is coming soon")
+                    y in screenH*.66f..screenH*.78f && x >= screenW*.5f -> {
+                        mode = 6
+                        selectedShip = ShipCatalog.ships.indexOfFirst {
+                            it.id == profile.activeShip
+                        }.coerceAtLeast(0)
+                    }
+                    y > screenH*.84f -> {
+                        val slot = (x / screenW * 5f).toInt().coerceIn(0, 4)
+                        when (slot) {
+                            2 -> mode = 3
+                            0 -> message("Tech Lab is coming soon")
+                            1 -> message("Store is coming soon")
+                            3 -> message("Achievements are coming soon")
+                            4 -> message("Leaderboard is coming soon")
+                        }
+                    }
+                }
             }
             3 -> if(y < screenH*.2f && x < screenW*.25f) mode=0 else if(y > screenH*.84f) { runStage=selectedStage; mode=1; startGame() } else if(y > screenH*.2f && y < screenH*.78f) {
                 val col=((x/screenW-.05f)/.3f).toInt().coerceIn(0,2)
@@ -973,33 +1038,14 @@ canvas.restore()
                 else -> mode=0
             }.also { storage.save(profile) }
             6 -> {
-                val ship = ShipCatalog.ships[selectedShip]
+                val ship=ShipCatalog.ships[selectedShip]
                 when {
-                    y in (screenH*.34f..screenH*.46f) && x > screenW*.65f ->
-                        selectedShip = (selectedShip + if (x < screenW*.82f) ShipCatalog.ships.size - 1 else 1) % ShipCatalog.ships.size
-
-                    y in (screenH*.49f..screenH*.60f) && x > screenW*.65f ->
-                        message(hangar.buyOrEquip(ship))
-
-                    y in (screenH*.62f..screenH*.73f) && x > screenW*.65f ->
-                        message(hangar.upgrade(ship))
-
-                    y in (screenH*.73f..screenH*.83f) && x > screenW*.65f -> {
-                        if (ship.id in profile.ships && ship.id != profile.activeShip) {
-                            profile.reserveShip = ship.id
-                            storage.save(profile)
-                            message("${ship.name} assigned as reserve")
-                        } else {
-                            message("Choose an owned ship different from your active ship")
-                        }
-                    }
-
-                    y in (screenH*.83f..screenH*.92f) && x > screenW*.65f -> {
-                        val i = ((x / screenW - .65f) / .11f).toInt().coerceIn(0, 2)
-                        message(hangar.toggleDrone(ShipCatalog.drones[i]))
-                    }
-
-                    y > screenH*.92f && x > screenW*.65f -> mode = 0
+                    y < screenH*.12f -> mode=0
+                    y in (screenH*.44f..screenH*.52f) -> selectedShip=(selectedShip+(if(x<screenW/2) ShipCatalog.ships.size-1 else 1))%ShipCatalog.ships.size
+                    y in (screenH*.53f..screenH*.61f) -> message(hangar.buyOrEquip(ship))
+                    y in (screenH*.62f..screenH*.69f) -> message(hangar.upgrade(ship))
+                    y in (screenH*.69f..screenH*.75f) -> { if(ship.id in profile.ships && ship.id != profile.activeShip) { profile.reserveShip=ship.id; storage.save(profile); message("${ship.name} assigned as reserve") } else message("Choose an owned ship different from your active ship") }
+                    y > screenH*.77f -> { val i=((y/screenH-.79f)/.047f).toInt().coerceIn(0,2); message(hangar.toggleDrone(ShipCatalog.drones[i])) }
                 }
             }
             2 -> when {
