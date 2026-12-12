@@ -78,6 +78,7 @@ private class CluckdownView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var backgroundGradient: LinearGradient? = null
     private val vanguardBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.vanguard)
+    private val hangarBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.nebula_hangar)
     private val playerRect = RectF()
     private val enemyPath = Path()
     private val bossPath = Path()
@@ -94,6 +95,7 @@ private class CluckdownView(context: Context) : View(context) {
 
     private var screenW = 1f
     private var screenH = 1f
+    private var uiUnit = 1f
     private var px = 0f
     private var py = 0f
     private var targetX = 0f
@@ -142,6 +144,7 @@ private class CluckdownView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         screenW = w.toFloat()
         screenH = h.toFloat()
+        uiUnit = min(screenW, screenH)
         backgroundGradient = LinearGradient(
             0f, 0f, screenW, screenH,
             intArrayOf(0xff05091b.toInt(), 0xff111b3c.toInt(), 0xff25143c.toInt()),
@@ -151,8 +154,8 @@ private class CluckdownView(context: Context) : View(context) {
         py = screenH * 0.82f
         targetX = px
         targetY = py
-        bombButton.set(screenW - screenW * 0.19f, screenH * 0.82f,
-            screenW - screenW * 0.045f, screenH * 0.91f)
+        bombButton.set(screenW - uiUnit * 0.19f, screenH * 0.82f,
+            screenW - uiUnit * 0.045f, screenH * 0.91f)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -167,9 +170,13 @@ private class CluckdownView(context: Context) : View(context) {
             canvas.translate((random.nextFloat() - .5f) * screenShake, (random.nextFloat() - .5f) * screenShake)
         }
         drawBackground(canvas)
-        drawWorld(canvas)
-        canvas.restore()
-        drawHud(canvas)
+        if (mode == 1 || mode == 4) {
+            drawWorld(canvas)
+        }
+canvas.restore()
+        if (mode == 1 || mode == 4) {
+            drawHud(canvas)
+        }
         if (mode != 1) drawOverlay(canvas)
         if (waveBanner > 0f && mode == 1) {
             text(canvas, if (boss != null) "BOSS INCOMING" else "WAVE $wave",
@@ -550,6 +557,29 @@ private class CluckdownView(context: Context) : View(context) {
     }
 
     private fun drawBackground(c: Canvas) {
+        if (mode == 6 && hangarBitmap != null) {
+            val bitmap = hangarBitmap
+            val scale = maxOf(
+                screenW / bitmap.width.toFloat(),
+                screenH / bitmap.height.toFloat()
+            )
+            val drawW = bitmap.width * scale
+            val drawH = bitmap.height * scale
+            val left = (screenW - drawW) / 2f
+            val top = (screenH - drawH) / 2f
+
+            c.save()
+            c.clipRect(0f, 0f, screenW, screenH)
+            c.drawBitmap(
+                bitmap,
+                null,
+                RectF(left, top, left + drawW, top + drawH),
+                paint
+            )
+            c.restore()
+            return
+        }
+
         paint.shader = backgroundGradient
         c.drawRect(0f, 0f, screenW, screenH, paint)
         paint.shader = null
@@ -566,13 +596,13 @@ private class CluckdownView(context: Context) : View(context) {
         boss?.let { drawBoss(c, it) }
         playerShots.forEach { shot ->
             paint.color = CYAN
-            c.drawRoundRect(shot.x - screenW * .006f, shot.y - screenH * .035f,
-                shot.x + screenW * .006f, shot.y + screenH * .012f, 8f, 8f, paint)
+            c.drawRoundRect(shot.x - uiUnit * .006f, shot.y - uiUnit * .035f,
+                shot.x + uiUnit * .006f, shot.y + uiUnit * .012f, 8f, 8f, paint)
             paint.clearShadowLayer()
         }
         enemyShots.forEach { shot ->
             paint.color = if (shot.heavy) ORANGE else RED
-            c.drawCircle(shot.x, shot.y, if (shot.heavy) screenW * .012f else screenW * .008f, paint)
+            c.drawCircle(shot.x, shot.y, if (shot.heavy) uiUnit * .012f else uiUnit * .008f, paint)
             paint.clearShadowLayer()
         }
         pickups.forEach { item ->
@@ -587,11 +617,11 @@ private class CluckdownView(context: Context) : View(context) {
             }
             paint.color = color
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 3f
+            paint.strokeWidth = uiUnit * .004f
             c.save()
             c.rotate(item.spin * 40f, item.x, item.y)
-            c.drawRoundRect(item.x - screenW * .023f, item.y - screenW * .023f,
-                item.x + screenW * .023f, item.y + screenW * .023f, 9f, 9f, paint)
+            c.drawRoundRect(item.x - uiUnit * .023f, item.y - uiUnit * .023f,
+                item.x + uiUnit * .023f, item.y + uiUnit * .023f, 9f, 9f, paint)
             c.restore()
             paint.style = Paint.Style.FILL
             val pickupLabel = when (item.type) {
@@ -603,8 +633,8 @@ private class CluckdownView(context: Context) : View(context) {
                 5 -> "Q"
                 else -> "M"
             }
-            text(c, pickupLabel, item.x, item.y + screenW * .011f,
-                screenW * .028f, color, Paint.Align.CENTER)
+            text(c, pickupLabel, item.x, item.y + uiUnit * .011f,
+                uiUnit * .028f, color, Paint.Align.CENTER)
         }
         coins.forEach { coin ->
             paint.color = if (coin.gem) 0xff61fff0.toInt() else 0xffffd456.toInt()
@@ -626,7 +656,7 @@ private class CluckdownView(context: Context) : View(context) {
     }
 
     private fun drawEnemy(c: Canvas, e: Enemy) {
-        val size = screenW * when (e.type) { 2 -> .05f; 1 -> .043f; else -> .035f }
+        val size = uiUnit * when (e.type) { 2 -> .05f; 1 -> .043f; else -> .035f }
         val color = when (e.type) { 2 -> PURPLE; 1 -> ORANGE; else -> 0xffff547c.toInt() }
         paint.color = color
         val body = enemyPath.apply {
@@ -655,15 +685,15 @@ private class CluckdownView(context: Context) : View(context) {
     }
 
     private fun drawBoss(c: Canvas, b: Enemy) {
-        val half = screenW * .17f
-        val top = b.y - screenH * .055f
-        val bottom = b.y + screenH * .055f
+        val half = uiUnit * .17f
+        val top = b.y - uiUnit * .055f
+        val bottom = b.y + uiUnit * .055f
         paint.color = PURPLE
         val path = bossPath.apply {
             reset()
             moveTo(b.x - half, b.y)
             lineTo(b.x - half * .72f, top)
-            lineTo(b.x, top - screenH * .035f)
+            lineTo(b.x, top - uiUnit * .035f)
             lineTo(b.x + half * .72f, top)
             lineTo(b.x + half, b.y)
             lineTo(b.x + half * .62f, bottom)
@@ -676,12 +706,12 @@ private class CluckdownView(context: Context) : View(context) {
         paint.color = 0xffffd45e.toInt()
         c.drawCircle(b.x - half * .4f, b.y, screenW * .018f, paint)
         c.drawCircle(b.x + half * .4f, b.y, screenW * .018f, paint)
-        val bar = screenW * .55f
+        val bar = uiUnit * .55f
         paint.color = 0xff252b4b.toInt()
         c.drawRoundRect(screenW / 2f - bar / 2f, screenH * .13f,
             screenW / 2f + bar / 2f, screenH * .145f, 8f, 8f, paint)
         text(c, "BOSS HP ${b.hp} / $bossMaxHp", screenW / 2f,
-            screenH * .12f, screenW * .027f, Color.WHITE, Paint.Align.CENTER)
+            screenH * .12f, uiUnit * .027f, Color.WHITE, Paint.Align.CENTER)
         paint.color = RED
         val ratio = (b.hp.toFloat() / bossMaxHp).coerceIn(0f, 1f)
         c.drawRoundRect(screenW / 2f - bar / 2f, screenH * .13f,
@@ -689,7 +719,7 @@ private class CluckdownView(context: Context) : View(context) {
     }
 
     private fun drawPlayer(c: Canvas) {
-        val size = screenW * .055f
+        val size = uiUnit * .055f
 
         playerRect.set(
             px - size * 1.15f,
@@ -701,7 +731,7 @@ private class CluckdownView(context: Context) : View(context) {
 
         if (shieldTime > 0f) {
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 4f
+            paint.strokeWidth = uiUnit * 0.01f
             paint.color = BLUE
             c.drawCircle(px, py, size * 1.5f, paint)
             paint.style = Paint.Style.FILL
@@ -710,39 +740,40 @@ private class CluckdownView(context: Context) : View(context) {
     }
 
     private fun drawHud(c: Canvas) {
-        val pad = screenW * .045f
+        val pad = uiUnit * .045f
         paint.color = 0xcc111b39.toInt()
-        c.drawRoundRect(pad, screenH * .025f, screenW - pad, screenH * .105f, 22f, 22f, paint)
+        c.drawRoundRect(pad, screenH * .025f, screenW - pad, screenH * .105f, uiUnit * 0.055f, uiUnit * 0.055f, paint)
         paint.color = 0xff314d7d.toInt()
-        c.drawRoundRect(pad, screenH * .026f, pad + screenW * .105f, screenH * .095f, 16f, 16f, paint)
-        text(c, "Ⅱ", pad + screenW * .052f, screenH * .074f, screenW * .045f, Color.WHITE, Paint.Align.CENTER)
-        text(c, "SCORE", pad + screenW * .12f, screenH * .055f, screenW * .025f, 0xffa9c5e9.toInt())
-        text(c, "%07d".format(score), pad + screenW * .025f, screenH * .09f, screenW * .044f, Color.WHITE)
-        text(c, "WAVE $wave", screenW / 2f, screenH * .066f, screenW * .034f, CYAN, Paint.Align.CENTER)
-        text(c, "+${collectedCoins} COINS", screenW / 2f, screenH * .103f, screenW * .024f, 0xffffd45e.toInt(), Paint.Align.CENTER)
-        text(c, "♥ ${"●".repeat(lives.coerceAtLeast(0))}", screenW - pad - screenW * .02f,
-            screenH * .072f, screenW * .034f, RED, Paint.Align.RIGHT)
-        text(c, "WEAPON $weapon  SHOT x$shotMode", pad + screenW * .025f, screenH * .135f,
-            screenW * .026f, CYAN)
-        text(c, "BOMBS $bombs", screenW - pad - screenW * .02f, screenH * .135f,
-            screenW * .026f, ORANGE, Paint.Align.RIGHT)
+        c.drawRoundRect(pad, screenH * .026f, pad + uiUnit * .105f, screenH * .095f, uiUnit * 0.04f, uiUnit * 0.04f, paint)
+        text(c, "Ⅱ", pad + uiUnit * .052f, screenH * .074f, uiUnit * .045f, Color.WHITE, Paint.Align.CENTER)
+        text(c, "SCORE", pad + uiUnit * .12f, screenH * .055f, uiUnit * .025f, 0xffa9c5e9.toInt())
+        text(c, "%07d".format(score), pad + uiUnit * .025f, screenH * .09f, uiUnit * .044f, Color.WHITE)
+        text(c, "WAVE $wave", screenW / 2f, screenH * .066f, uiUnit * .034f, CYAN, Paint.Align.CENTER)
+        text(c, "+${collectedCoins} COINS", screenW / 2f, screenH * .103f, uiUnit * .024f, 0xffffd45e.toInt(), Paint.Align.CENTER)
+        text(c, "♥ ${"●".repeat(lives.coerceAtLeast(0))}", screenW - pad - uiUnit * .02f,
+            screenH * .072f, uiUnit * .034f, RED, Paint.Align.RIGHT)
+        text(c, "WEAPON $weapon  SHOT x$shotMode", pad + uiUnit * .025f, screenH * .135f,
+            uiUnit * .026f, CYAN)
+        text(c, "BOMBS $bombs", screenW - pad - uiUnit * .02f, screenH * .135f,
+            uiUnit * .026f, ORANGE, Paint.Align.RIGHT)
         paint.color = 0x993b4a70.toInt()
-        c.drawRoundRect(bombButton, 18f, 18f, paint)
+        c.drawRoundRect(bombButton, uiUnit * 0.045f, uiUnit * 0.045f, paint)
         paint.color = ORANGE
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f
-        c.drawCircle(bombButton.centerX(), bombButton.centerY(), screenW * .033f, paint)
+        paint.strokeWidth = uiUnit * 0.0075f
+        c.drawCircle(bombButton.centerX(), bombButton.centerY(), uiUnit * .033f, paint)
         paint.style = Paint.Style.FILL
-        text(c, "B", bombButton.centerX(), bombButton.centerY() + screenW * .012f,
-            screenW * .035f, Color.WHITE, Paint.Align.CENTER)
+        text(c, "B", bombButton.centerX(), bombButton.centerY() + uiUnit * .012f,
+            uiUnit * .035f, Color.WHITE, Paint.Align.CENTER)
         if (rapidTime > 0f) text(c, "RAPID ${rapidTime.toInt()}s", screenW / 2f,
-            screenH * .17f, screenW * .027f, ORANGE, Paint.Align.CENTER)
+            screenH * .17f, uiUnit * .027f, ORANGE, Paint.Align.CENTER)
         if (shieldTime > 0f) text(c, "SHIELD ${shieldTime.toInt()}s", screenW / 2f,
-            screenH * .205f, screenW * .027f, BLUE, Paint.Align.CENTER)
+            screenH * .205f, uiUnit * .027f, BLUE, Paint.Align.CENTER)
     }
 
     private fun drawOverlay(c: Canvas) {
         paint.color = 0xe9080b20.toInt()
+        paint.color = if (mode == 6) 0x9905091b.toInt() else 0xee05091b.toInt()
         c.drawRect(0f, 0f, screenW, screenH, paint)
         val center = screenW / 2f
         fun label(value: String, y: Float, size: Float, color: Int = Color.WHITE) = text(c, value, center, y, size, color, Paint.Align.CENTER)
@@ -752,6 +783,21 @@ private class CluckdownView(context: Context) : View(context) {
             paint.color = color; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; c.drawRoundRect(rect,20f,20f,paint); paint.style=Paint.Style.FILL
             text(c,value,center,y+screenH*.008f,screenW*.037f,Color.WHITE,Paint.Align.CENTER)
         }
+        fun rightButton(value: String, y: Float, width: Float = .28f, color: Int = CYAN) {
+            val x = screenW * .82f
+            val rect = RectF(x-screenW*width/2, y-screenH*.033f,
+                x+screenW*width/2, y+screenH*.022f)
+            paint.color = 0xff182448.toInt()
+            paint.style = Paint.Style.FILL
+            c.drawRoundRect(rect, 20f, 20f, paint)
+            paint.color = color
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
+            c.drawRoundRect(rect, 20f, 20f, paint)
+            paint.style = Paint.Style.FILL
+            text(c, value, x, y+screenH*.008f, screenW*.025f, Color.WHITE, Paint.Align.CENTER)
+        }
+
         when (mode) {
             0 -> {
                 label("STARFIGHTER", screenH*.13f, screenW*.075f)
@@ -799,23 +845,31 @@ private class CluckdownView(context: Context) : View(context) {
                 label("Guest profile saves on this device",screenH*.84f,screenW*.028f,0xffa9c5e9.toInt())
             }
             6 -> {
-                label("WARSHIP HANGAR",screenH*.10f,screenW*.065f)
-                val ship=ShipCatalog.ships[selectedShip]
-                drawPlayerPreview(c,center,screenH*.22f)
-                label("${ship.name}  ${"★".repeat(profile.ranks[ship.id]?:1)}",screenH*.32f,screenW*.041f,ship.color)
-                label(ship.description,screenH*.36f,screenW*.028f,0xffb8c8eb.toInt())
-                label("Skill: ${ship.skill}",screenH*.40f,screenW*.028f,ship.color)
-                button("‹     ${ship.name}     ›",screenH*.48f,.9f)
-                val owned=ship.id in profile.ships
-                button(if(owned) "EQUIP WARSHIP" else "BUY  ${ship.coinCost} COINS  /  ${ship.gemCost} GEMS",screenH*.57f,.9f,GREEN)
-                button("UPGRADE RANK  •  ${profile.cards} CARDS",screenH*.66f,.9f,ORANGE)
-                button("SET AS RESERVE WARSHIP",screenH*.71f,.86f,ship.color)
-                label("COMBAT DRONES  (EQUIP UP TO 2)",screenH*.75f,screenW*.03f)
-                ShipCatalog.drones.forEachIndexed { i,d ->
-                    val y=screenH*(.80f+i*.047f)
-                    text(c,"${d.name}  ${if(d.id in profile.equippedDrones) "✓" else if(d.id in profile.drones) "EQUIP" else "${d.cost} C"}",center,y,screenW*.026f,d.color,Paint.Align.CENTER)
-                }
-                text(c,"‹ BACK",screenW*.1f,screenH*.08f,screenW*.035f,Color.WHITE)
+                text(c, "STARSHIP HANGAR", screenW * 0.5f, screenH * 0.09f,
+                    uiUnit * 0.055f, GOLD, Paint.Align.CENTER)
+
+                // Ship information panel — left
+                val ship = ShipCatalog.ships[selectedShip]
+                text(c, ship.name.uppercase(), screenW * 0.19f,
+                    screenH * 0.29f, uiUnit * 0.045f, CYAN, Paint.Align.CENTER)
+                text(c, ship.description, screenW * 0.19f,
+                    screenH * 0.38f, uiUnit * 0.022f, WHITE, Paint.Align.CENTER)
+                text(c, "WEAPON  •  SHIELD  •  SPEED", screenW * 0.19f,
+                    screenH * 0.48f, uiUnit * 0.018f, GOLD, Paint.Align.CENTER)
+
+                // Featured spacecraft — centre
+                drawPlayerPreview(c, screenW * 0.51f, screenH * 0.51f)
+
+                // Ship controls — right
+                text(c, "SHIP SELECTION", screenW * 0.82f,
+                    screenH * 0.28f, uiUnit * 0.025f, WHITE, Paint.Align.CENTER)
+                rightButton("PREVIOUS / NEXT", screenH * 0.40f, 0.28f, BLUE)
+                rightButton(if (ship.id in profile.ships) "EQUIP SHIP" else "PURCHASE SHIP",
+                    screenH * 0.55f, 0.28f, CYAN)
+                rightButton("UPGRADE", screenH * 0.68f, 0.28f, GOLD)
+                rightButton("RESERVE SHIP", screenH * 0.78f, 0.28f, BLUE)
+                rightButton("DRONE SUPPORT", screenH * 0.87f, 0.28f, CYAN)
+                rightButton("BACK", screenH * 0.95f, 0.20f, BLUE)
             }
             7 -> {
                 label("SECTOR CLEARED",screenH*.32f,screenW*.075f,GREEN)
@@ -919,14 +973,33 @@ private class CluckdownView(context: Context) : View(context) {
                 else -> mode=0
             }.also { storage.save(profile) }
             6 -> {
-                val ship=ShipCatalog.ships[selectedShip]
+                val ship = ShipCatalog.ships[selectedShip]
                 when {
-                    y < screenH*.12f -> mode=0
-                    y in (screenH*.44f..screenH*.52f) -> selectedShip=(selectedShip+(if(x<screenW/2) ShipCatalog.ships.size-1 else 1))%ShipCatalog.ships.size
-                    y in (screenH*.53f..screenH*.61f) -> message(hangar.buyOrEquip(ship))
-                    y in (screenH*.62f..screenH*.69f) -> message(hangar.upgrade(ship))
-                    y in (screenH*.69f..screenH*.75f) -> { if(ship.id in profile.ships && ship.id != profile.activeShip) { profile.reserveShip=ship.id; storage.save(profile); message("${ship.name} assigned as reserve") } else message("Choose an owned ship different from your active ship") }
-                    y > screenH*.77f -> { val i=((y/screenH-.79f)/.047f).toInt().coerceIn(0,2); message(hangar.toggleDrone(ShipCatalog.drones[i])) }
+                    y in (screenH*.34f..screenH*.46f) && x > screenW*.65f ->
+                        selectedShip = (selectedShip + if (x < screenW*.82f) ShipCatalog.ships.size - 1 else 1) % ShipCatalog.ships.size
+
+                    y in (screenH*.49f..screenH*.60f) && x > screenW*.65f ->
+                        message(hangar.buyOrEquip(ship))
+
+                    y in (screenH*.62f..screenH*.73f) && x > screenW*.65f ->
+                        message(hangar.upgrade(ship))
+
+                    y in (screenH*.73f..screenH*.83f) && x > screenW*.65f -> {
+                        if (ship.id in profile.ships && ship.id != profile.activeShip) {
+                            profile.reserveShip = ship.id
+                            storage.save(profile)
+                            message("${ship.name} assigned as reserve")
+                        } else {
+                            message("Choose an owned ship different from your active ship")
+                        }
+                    }
+
+                    y in (screenH*.83f..screenH*.92f) && x > screenW*.65f -> {
+                        val i = ((x / screenW - .65f) / .11f).toInt().coerceIn(0, 2)
+                        message(hangar.toggleDrone(ShipCatalog.drones[i]))
+                    }
+
+                    y > screenH*.92f && x > screenW*.65f -> mode = 0
                 }
             }
             2 -> when {
